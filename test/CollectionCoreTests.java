@@ -4,6 +4,7 @@ import dev.nullerist.invcoll.core.SearchMatcher;
 import dev.nullerist.invcoll.core.CapacityPolicy;
 import dev.nullerist.invcoll.core.CategoryDefinition;
 import dev.nullerist.invcoll.core.ContainerSafetyPolicy;
+import dev.nullerist.invcoll.core.ContainerSlotPolicy;
 import dev.nullerist.invcoll.core.CountFormatter;
 import dev.nullerist.invcoll.core.ExpandDirection;
 import dev.nullerist.invcoll.core.ItemPickerClassifier;
@@ -99,7 +100,17 @@ public class CollectionCoreTests {
         testStagedFullSnapshotAtomicCommitAndAbort();
         testLegacyVariantIdMigrationQuiverAndCaps();
 
-        System.out.println("ALL " + passed + " OFFLINE 1.0.0 TESTS PASSED!");
+        // 1.0.1-rc1 new tests (unified header/anchor live drag, container slot policy, one-click deposit, quiver feedback)
+        testUnifiedHeaderAnchorLiveDragAndEdgeFlip();
+        testContainerSlotPolicyAndScreenEligibility();
+        testOneClickDepositRulesOverlapHotbarAndConservation();
+        testQuiverPriorityChangeDetectionAndRateLimiter();
+
+        // 1.0.1 new tests (authoritative activeMenu slot validation & dynamic header toggle width)
+        testAuthoritativeSlotResolutionAndSecurity();
+        testDynamicOwnedToggleWidthAndHeaderInvariants();
+
+        System.out.println("ALL " + passed + " OFFLINE 1.0.1 TESTS PASSED!");
     }
 
     private static void testDepositCapAndOverflow() {
@@ -367,13 +378,14 @@ public class CollectionCoreTests {
     }
 
     private static void testProtocolAndChunkedDeltaSync() {
-        ok("7".equals(SyncChunkProtocol.PROTOCOL_VERSION), "protocol bumped to \"7\"");
+        ok("8".equals(SyncChunkProtocol.PROTOCOL_VERSION), "protocol bumped to \"8\"");
         ok(!SyncChunkProtocol.PROTOCOL_VERSION.equals("1")
                 && !SyncChunkProtocol.PROTOCOL_VERSION.equals("2")
                 && !SyncChunkProtocol.PROTOCOL_VERSION.equals("3")
                 && !SyncChunkProtocol.PROTOCOL_VERSION.equals("4")
                 && !SyncChunkProtocol.PROTOCOL_VERSION.equals("5")
-                && !SyncChunkProtocol.PROTOCOL_VERSION.equals("6"), "old protocols 1/2/3/4/5/6 strictly rejected");
+                && !SyncChunkProtocol.PROTOCOL_VERSION.equals("6")
+                && !SyncChunkProtocol.PROTOCOL_VERSION.equals("7"), "old protocols 1/2/3/4/5/6/7 strictly rejected");
         SyncChunkProtocol.Assembler asm = new SyncChunkProtocol.Assembler();
         byte[] data = new byte[60_000];
         for (int i = 0; i < data.length; i++) data[i] = (byte) ((i * 17 + 3) & 0xFF);
@@ -1105,5 +1117,337 @@ public class CollectionCoreTests {
         ok(capRes.value.get(bareArrow.variantId()) == 256L, "collision keeps stricter minimum cap (256, not 512)");
         ok(capRes.value.get("minecraft:diamond") == 100L && capRes.value.get(unknownOfflineHash) == 64L,
                 "itemId rule and unmapped offline hash preserved verbatim");
+    }
+
+    private static void testUnifiedHeaderAnchorLiveDragAndEdgeFlip() {
+        // 1. Unified header buttons: identical height (12px), identical y, 2px gap
+        LayoutCalculator.ComputedLayout base = LayoutCalculator.compute(
+                640, 360, 232, 97, 176, 166, false, 6, true, true, 0, 0, ExpandDirection.LEFT, false, 0, true, true, true);
+        ok(base.panelVisible, "panel visible at 640x360");
+        ok(base.closeRect.h == LayoutCalculator.HEADER_BTN_H
+                && base.ownedToggleRect.h == LayoutCalculator.HEADER_BTN_H
+                && base.editCategoryRect.h == LayoutCalculator.HEADER_BTN_H,
+                "header Edit / All-Own / Close buttons share exact 12px height");
+        ok(base.closeRect.y == base.ownedToggleRect.y && base.ownedToggleRect.y == base.editCategoryRect.y,
+                "header buttons share exact vertical alignment");
+        ok(base.closeRect.x - (base.ownedToggleRect.x + base.ownedToggleRect.w) == LayoutCalculator.HEADER_BTN_GAP
+                && base.ownedToggleRect.x - (base.editCategoryRect.x + base.editCategoryRect.w) == LayoutCalculator.HEADER_BTN_GAP,
+                "header buttons share uniform 2px spacing");
+        ok(!base.panelRect.intersects(base.vanillaInventoryRect), "panel does not overlap vanilla/container GUI");
+        ok(base.depositAllRect.w == LayoutCalculator.BTN_SIZE && base.depositAllRect.h == LayoutCalculator.BTN_SIZE,
+                "global Deposit-All button rendered at 18x18 on rail");
+        ok(base.isMouseOverRail(base.depositAllRect.x + 2, base.depositAllRect.y + 2),
+                "isMouseOverRail includes Deposit-All button");
+
+        // 2. Unified anchor live-following drag: moving entry down moves panelY down proportionally
+        LayoutCalculator.ComputedLayout moved = LayoutCalculator.compute(
+                640, 360, 232, 97, 176, 166, false, 6, true, true, 0, 60, ExpandDirection.LEFT, false, 0, true, true, true);
+        ok(moved.panelVisible && moved.panelRect.y > base.panelRect.y,
+                "panelY tracks entryY live when dragging vertically");
+        ok(moved.panelRect.y + moved.panelRect.h <= 356, "panel remains strictly inside viewport bottom");
+
+        // 3. Dynamic edge flip: LEFT preference flips cleanly to RIGHT when dragged to far left edge
+        LayoutCalculator.ComputedLayout nearLeft = LayoutCalculator.compute(
+                640, 360, 232, 97, 176, 166, false, 6, true, true, -200, 0, ExpandDirection.LEFT, false, 0, true, true, true);
+        ok(nearLeft.panelVisible && nearLeft.resolvedDirection == ExpandDirection.RIGHT,
+                "LEFT preference flips dynamically to RIGHT at left screen edge");
+        ok(nearLeft.panelRect.x >= 2 && !nearLeft.panelRect.intersects(nearLeft.vanillaInventoryRect),
+                "flipped panel stays in bounds and avoids vanilla rect");
+
+        // 4. Dynamic edge flip: RIGHT preference flips cleanly to LEFT when dragged to far right edge
+        LayoutCalculator.ComputedLayout nearRight = LayoutCalculator.compute(
+                640, 360, 232, 97, 176, 166, false, 6, true, true, 400, 0, ExpandDirection.RIGHT, false, 0, true, true, true);
+        ok(nearRight.panelVisible && nearRight.resolvedDirection == ExpandDirection.LEFT,
+                "RIGHT preference flips dynamically to LEFT at right screen edge");
+        ok(nearRight.panelRect.x + nearRight.panelRect.w <= 638,
+                "flipped panel stays strictly inside viewport right edge");
+
+        // 5. Deposit-All and '+' both remain reachable with 64 categories on small 427x240 viewport
+        LayoutCalculator.ComputedLayout crowded = LayoutCalculator.compute(
+                427, 240, 125, 37, 176, 166, false, 64, true, false, 0, 0, ExpandDirection.AUTO, false, 10, true, false, true);
+        ok(crowded.railScrollable && crowded.depositAllRect.w > 0 && crowded.addCategoryRect.w > 0,
+                "Deposit-All & '+' remain reachable with 64 categories at 427x240");
+    }
+
+    private static void testContainerSlotPolicyAndScreenEligibility() {
+        // Player slot range checks
+        ok(ContainerSlotPolicy.isPlayerHotbarIndex(0) && ContainerSlotPolicy.isPlayerHotbarIndex(8)
+                && !ContainerSlotPolicy.isPlayerHotbarIndex(9), "hotbar indices are strictly 0..8");
+        ok(ContainerSlotPolicy.isPlayerMainBackpackIndex(9) && ContainerSlotPolicy.isPlayerMainBackpackIndex(35)
+                && !ContainerSlotPolicy.isPlayerMainBackpackIndex(8) && !ContainerSlotPolicy.isPlayerMainBackpackIndex(36),
+                "main backpack indices are strictly 9..35 (27 slots)");
+        ok(!ContainerSlotPolicy.isPlayerStorageIndex(36) && !ContainerSlotPolicy.isPlayerStorageIndex(40)
+                && !ContainerSlotPolicy.isPlayerStorageIndex(-1),
+                "armor (36..39) and offhand (40) excluded from storage slots");
+
+        // One-Click Deposit hotbar protection
+        ok(!ContainerSlotPolicy.isAllowedForOneClickDeposit(0, false)
+                && !ContainerSlotPolicy.isAllowedForOneClickDeposit(8, false)
+                && ContainerSlotPolicy.isAllowedForOneClickDeposit(9, false)
+                && ContainerSlotPolicy.isAllowedForOneClickDeposit(35, false),
+                "default One-Click Deposit scans 9..35 ONLY (protects hotbar 0..8)");
+        ok(ContainerSlotPolicy.isAllowedForOneClickDeposit(0, true)
+                && ContainerSlotPolicy.isAllowedForOneClickDeposit(8, true)
+                && ContainerSlotPolicy.isAllowedForOneClickDeposit(35, true)
+                && !ContainerSlotPolicy.isAllowedForOneClickDeposit(36, true)
+                && !ContainerSlotPolicy.isAllowedForOneClickDeposit(40, true),
+                "Shift+Click One-Click Deposit includes hotbar 0..8 while STILL protecting armor/offhand");
+
+        // Screen eligibility
+        ok(ContainerSlotPolicy.isScreenClassEligible("InventoryScreen", "net.minecraft.client.gui.screens.inventory.InventoryScreen", 27, false),
+                "vanilla InventoryScreen always eligible even if container toggle is off");
+        ok(!ContainerSlotPolicy.isScreenClassEligible("CreativeModeInventoryScreen", "net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen", 27, true),
+                "CreativeModeInventoryScreen strictly excluded");
+        ok(!ContainerSlotPolicy.isScreenClassEligible("CuriosScreen", "top.theillusivec4.curios.client.gui.CuriosScreen", 27, true),
+                "CuriosScreen strictly excluded");
+        ok(ContainerSlotPolicy.isScreenClassEligible("ContainerScreen", "net.minecraft.client.gui.screens.inventory.ContainerScreen", 27, true),
+                "Chest/EnderChest ContainerScreen eligible when toggle ON & >=27 player slots");
+        ok(ContainerSlotPolicy.isScreenClassEligible("CraftingScreen", "net.minecraft.client.gui.screens.inventory.CraftingScreen", 27, true),
+                "CraftingScreen eligible when toggle ON & >=27 player slots");
+        ok(ContainerSlotPolicy.isScreenClassEligible("FurnaceScreen", "net.minecraft.client.gui.screens.inventory.FurnaceScreen", 27, true),
+                "FurnaceScreen eligible when toggle ON & >=27 player slots");
+        ok(!ContainerSlotPolicy.isScreenClassEligible("ContainerScreen", "net.minecraft.client.gui.screens.inventory.ContainerScreen", 27, false),
+                "container screens cleanly disabled when showInContainerScreens=false");
+        ok(!ContainerSlotPolicy.isScreenClassEligible("StrangeModScreen", "com.mod.StrangeModScreen", 12, true),
+                "unknown mod screen with <27 player slots safely degraded");
+    }
+
+    private static void testOneClickDepositRulesOverlapHotbarAndConservation() {
+        List<CategoryDefinition> presets = CategoryDefinition.builtinPresets();
+        CategoryDefinition recovery = CategoryDefinition.recoveryView();
+        ok(ContainerSlotPolicy.resolveDeterministicDepositCategory(Collections.singletonList(recovery)) == null,
+                "Recovery view can NEVER be selected as a deposit target");
+
+        // Overlapping categories resolve deterministically to first enabled non-recovery category
+        CategoryDefinition customGem = new CategoryDefinition("custom_gem", "Gem", "", "minecraft:diamond", 10, true, "", 64L,
+                Collections.singletonList("minecraft:diamond"), Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), Collections.emptyList(), false);
+        CategoryDefinition wallet = presets.stream().filter(c -> "wallet".equals(c.id)).findFirst().orElse(null);
+        CategoryDefinition primary = ContainerSlotPolicy.resolveDeterministicDepositCategory(Arrays.asList(recovery, customGem, wallet));
+        ok(primary != null && "custom_gem".equals(primary.id),
+                "overlapping deposit selects first enabled non-recovery category deterministically");
+
+        // End-to-end simulated 41-slot player inventory conservation (default vs Shift+Click)
+        VaultLedger<String> ledger = new VaultLedger<>();
+        // Empty vault initially: diamond (not yet owned) must still be deposited!
+        String[] slotItems = new String[41];
+        long[] slotCounts = new long[41];
+        boolean[] slotNested = new boolean[41];
+        slotItems[0] = "minecraft:diamond"; slotCounts[0] = 5;   // hotbar (protected by default!)
+        slotItems[9] = "minecraft:diamond"; slotCounts[9] = 40;  // main backpack (uncollected before!)
+        slotItems[10] = "minecraft:arrow"; slotCounts[10] = 32;  // main backpack -> quiver
+        slotItems[11] = "minecraft:shulker_box"; slotCounts[11] = 1; slotNested[11] = true; // nested -> blocked!
+        slotItems[12] = "minecraft:stone"; slotCounts[12] = 64;  // unmatched -> stays in slot
+        slotItems[36] = "minecraft:diamond"; slotCounts[36] = 1; // armor slot -> protected always!
+        slotItems[40] = "minecraft:arrow"; slotCounts[40] = 16;  // offhand -> protected always!
+        long initialTotal = 5 + 40 + 32 + 1 + 64 + 1 + 16;
+
+        // Default pass (includeHotbar = false, diamond cap = 30 to test partial capacity)
+        for (int i = 0; i < 41; i++) {
+            if (!ContainerSlotPolicy.isAllowedForOneClickDeposit(i, false) || slotItems[i] == null || slotNested[i]) continue;
+            long cap = "minecraft:diamond".equals(slotItems[i]) ? 30L : ("minecraft:arrow".equals(slotItems[i]) ? 1024L : 0L);
+            if (cap <= 0L) continue;
+            VariantKey k = new VariantKey(slotItems[i], "");
+            VaultLedger.DepositResult dr = ledger.deposit(k, slotItems[i], slotCounts[i], cap, 100, "test");
+            slotCounts[i] -= dr.accepted;
+        }
+        ok(slotCounts[0] == 5 && slotCounts[9] == 10 && slotCounts[10] == 0
+                && slotCounts[11] == 1 && slotCounts[12] == 64 && slotCounts[36] == 1 && slotCounts[40] == 16,
+                "default One-Click Deposit deposits matching uncollected items, caps diamond (30/40), blocks shulker, protects hotbar/armor/offhand");
+
+        long sumAfter = ledger.totalItems();
+        for (long c : slotCounts) sumAfter += c;
+        ok(sumAfter == initialTotal && ledger.isIndexConsistent(), "total item conservation exact after default deposit");
+
+        // Second pass with includeHotbar=true & raised diamond cap -> deposits hotbar 5 diamonds, armor/offhand STILL untouched
+        for (int i = 0; i < 41; i++) {
+            if (!ContainerSlotPolicy.isAllowedForOneClickDeposit(i, true) || slotItems[i] == null || slotNested[i]) continue;
+            if (!"minecraft:diamond".equals(slotItems[i])) continue;
+            VariantKey k = new VariantKey(slotItems[i], "");
+            VaultLedger.DepositResult dr = ledger.deposit(k, slotItems[i], slotCounts[i], 1024L, 100, "wallet");
+            slotCounts[i] -= dr.accepted;
+        }
+        ok(slotCounts[0] == 0 && slotCounts[9] == 0 && slotCounts[36] == 1 && slotCounts[40] == 16,
+                "Shift+Click One-Click Deposit includes hotbar while preserving armor & offhand");
+        long sumFinal = ledger.totalItems();
+        for (long c : slotCounts) sumFinal += c;
+        ok(sumFinal == initialTotal, "total item conservation exact after Shift+Click deposit");
+    }
+
+    private static void testQuiverPriorityChangeDetectionAndRateLimiter() {
+        VaultLedger<String> ledger = new VaultLedger<>();
+        String a = VariantKey.computeVariantId("minecraft:arrow", "");
+        String b = VariantKey.computeVariantId("minecraft:spectral_arrow", "");
+        ok(!ledger.clearQuiverPriority(), "clearQuiverPriority returns false when already empty (no spam)");
+        ok(ledger.moveQuiverPriority(a, 0), "pinning arrow a returns true (changed)");
+        ok(!ledger.moveQuiverPriority(a, 0), "re-pinning already-#1 arrow a returns false (no redundant sync/spam)");
+        ok(ledger.moveQuiverPriority(b, 0), "pinning arrow b to #1 returns true (changed)");
+        ok(!ledger.moveQuiverPriority(b, 0), "re-pinning already-#1 arrow b returns false");
+        ok(ledger.removeFromQuiverPriority(a), "removing arrow a returns true");
+        ok(!ledger.removeFromQuiverPriority(a), "removing absent arrow a returns false");
+        ok(ledger.clearQuiverPriority(), "clearing non-empty priority returns true");
+        ok(!ledger.clearQuiverPriority(), "clearing empty priority again returns false");
+
+        // Dedicated Deposit-All cooldown rejects duplicate burst packets
+        VaultRateLimiter rl = new VaultRateLimiter();
+        UUID uid = UUID.randomUUID();
+        ok(rl.allowDepositAll(uid, 1000L), "first deposit-all allowed");
+        ok(!rl.allowDepositAll(uid, 1200L), "duplicate deposit-all within 500ms rejected");
+        ok(rl.allowDepositAll(uid, 1500L), "deposit-all allowed after 500ms cooldown");
+        rl.remove(uid);
+    }
+
+    private static void testAuthoritativeSlotResolutionAndSecurity() {
+        // 1. countUniqueActivePlayerMainSlots: normal 27 unique active slots -> 27
+        List<ContainerSlotPolicy.SlotDescriptor> normal = new ArrayList<>();
+        for (int i = 9; i <= 35; i++) {
+            normal.add(new ContainerSlotPolicy.SlotDescriptor(i, true, i, true, true, true, true));
+        }
+        // Add external chest slot with spoofed invSlotIndex=9, armor 36, offhand 40, hotbar 0
+        normal.add(new ContainerSlotPolicy.SlotDescriptor(100, false, 9, true, true, true, true));
+        normal.add(new ContainerSlotPolicy.SlotDescriptor(101, true, 36, true, true, true, true));
+        normal.add(new ContainerSlotPolicy.SlotDescriptor(102, true, 40, true, true, true, true));
+        normal.add(new ContainerSlotPolicy.SlotDescriptor(103, true, 0, true, true, true, true));
+        ok(ContainerSlotPolicy.countUniqueActivePlayerMainSlots(normal) == 27,
+                "countUniqueActivePlayerMainSlots returns 27 ignoring external/armor/offhand/hotbar");
+
+        // 2. Duplicate player invSlotIndex MUST be excluded from unique active count (anti-spoof)
+        List<ContainerSlotPolicy.SlotDescriptor> dupMenu = new ArrayList<>(normal);
+        dupMenu.add(new ContainerSlotPolicy.SlotDescriptor(200, true, 9, true, true, true, true));
+        ok(ContainerSlotPolicy.countUniqueActivePlayerMainSlots(dupMenu) == 26,
+                "duplicate player main slot mapping excluded from count (27 -> 26, blocks ineligible screen)");
+
+        // 3. Inactive player slot excluded from unique active count
+        List<ContainerSlotPolicy.SlotDescriptor> inactiveMenu = new ArrayList<>();
+        for (int i = 9; i <= 35; i++) {
+            inactiveMenu.add(new ContainerSlotPolicy.SlotDescriptor(i, true, i, i != 15, true, true, true));
+        }
+        ok(ContainerSlotPolicy.countUniqueActivePlayerMainSlots(inactiveMenu) == 26,
+                "inactive player main slot excluded from count (27 -> 26)");
+
+        // 4. Authoritative resolution filters locked, inactive, duplicate, inconsistent, external, and missing slots
+        List<ContainerSlotPolicy.SlotDescriptor> mixed = Arrays.asList(
+                new ContainerSlotPolicy.SlotDescriptor(0, true, 0, true, true, true, true),    // hotbar ok (only if includeHotbar)
+                new ContainerSlotPolicy.SlotDescriptor(1, true, 1, true, false, true, true),   // hotbar locked
+                new ContainerSlotPolicy.SlotDescriptor(9, true, 9, true, true, true, true),    // main ok
+                new ContainerSlotPolicy.SlotDescriptor(10, true, 10, false, true, true, true), // inactive
+                new ContainerSlotPolicy.SlotDescriptor(11, true, 11, true, false, true, true), // locked (mayPickup=false)
+                new ContainerSlotPolicy.SlotDescriptor(12, true, 12, true, true, true, true),  // duplicate A
+                new ContainerSlotPolicy.SlotDescriptor(13, true, 12, true, true, true, true),  // duplicate B
+                new ContainerSlotPolicy.SlotDescriptor(14, true, 14, true, true, true, false), // stack inconsistent
+                new ContainerSlotPolicy.SlotDescriptor(15, true, 15, true, true, false, true), // empty slot
+                new ContainerSlotPolicy.SlotDescriptor(16, true, 16, true, true, true, true),  // main ok (will cap partial)
+                new ContainerSlotPolicy.SlotDescriptor(50, false, 17, true, true, true, true), // external container spoofed index
+                new ContainerSlotPolicy.SlotDescriptor(51, true, 36, true, true, true, true),  // armor
+                new ContainerSlotPolicy.SlotDescriptor(52, true, 40, true, true, true, true)   // offhand
+        );
+
+        ContainerSlotPolicy.DepositSlotResolution defRes = ContainerSlotPolicy.resolveAuthoritativeDepositSlots(mixed, false);
+        ok(defRes.eligibleOrdered.size() == 2
+                && defRes.eligibleOrdered.get(0).invSlotIndex == 9
+                && defRes.eligibleOrdered.get(1).invSlotIndex == 16,
+                "default authoritative resolution keeps strictly unique, active, pickable, consistent main slots [9,16]");
+        ok(defRes.skippedDuplicateIndices == 2
+                && defRes.skippedInactiveOrLocked == 2
+                && defRes.skippedInconsistent == 1
+                && defRes.skippedExternalOrOutOfRange == 5,
+                "default resolution accurately tallies dup/inactiveOrLocked/inconsistent/externalOrHotbar skips");
+
+        ContainerSlotPolicy.DepositSlotResolution shiftRes = ContainerSlotPolicy.resolveAuthoritativeDepositSlots(mixed, true);
+        ok(shiftRes.eligibleOrdered.size() == 3
+                && shiftRes.eligibleOrdered.get(0).invSlotIndex == 9
+                && shiftRes.eligibleOrdered.get(1).invSlotIndex == 16
+                && shiftRes.eligibleOrdered.get(2).invSlotIndex == 0,
+                "Shift+Click resolution orders main backpack [9,16] BEFORE hotbar [0] and still rejects locked hotbar [1]");
+
+        // 5. Partial-success conservation using authoritative resolution + VaultLedger
+        Map<Integer, Long> backingCounts = new LinkedHashMap<>();
+        backingCounts.put(0, 5L);   // hotbar diamond (eligible only on shift)
+        backingCounts.put(1, 7L);   // locked hotbar diamond (NEVER touched)
+        backingCounts.put(9, 10L);  // main diamond (eligible)
+        backingCounts.put(10, 4L);  // inactive main diamond (NEVER touched)
+        backingCounts.put(11, 6L);  // locked main diamond (NEVER touched)
+        backingCounts.put(12, 8L);  // duplicate main diamond (NEVER touched)
+        backingCounts.put(14, 9L);  // inconsistent main diamond (NEVER touched)
+        backingCounts.put(16, 20L); // main diamond (partial cap: 15 accepted, 5 remain)
+        long startTotal = 0L;
+        for (long v : backingCounts.values()) startTotal += v;
+
+        VaultLedger<String> ledger = new VaultLedger<>();
+        VariantKey diamondKey = new VariantKey("minecraft:diamond", "");
+        long diamondCap = 25L;
+        for (ContainerSlotPolicy.SlotDescriptor s : shiftRes.eligibleOrdered) {
+            long cur = backingCounts.get(s.invSlotIndex);
+            VaultLedger.DepositResult dr = ledger.deposit(diamondKey, "diamond", cur, diamondCap, 100, "wallet");
+            backingCounts.put(s.invSlotIndex, cur - dr.accepted);
+        }
+        long endTotal = ledger.totalItems();
+        for (long v : backingCounts.values()) endTotal += v;
+        ok(endTotal == startTotal
+                && ledger.totalItems() == 25L
+                && backingCounts.get(9) == 0L
+                && backingCounts.get(16) == 5L
+                && backingCounts.get(0) == 5L
+                && backingCounts.get(1) == 7L
+                && backingCounts.get(10) == 4L
+                && backingCounts.get(11) == 6L
+                && backingCounts.get(12) == 8L
+                && backingCounts.get(14) == 9L,
+                "authoritative partial deposit conserves every item and leaves locked/inactive/dup/inconsistent slots untouched");
+
+        // 6. Missing slot (menu does not expose inv index 20 at all) is simply skipped
+        ok(defRes.eligibleOrdered.stream().noneMatch(s -> s.invSlotIndex == 20),
+                "missing menu slot index 20 is never touched directly");
+    }
+
+    private static void testDynamicOwnedToggleWidthAndHeaderInvariants() {
+        // Test ZH ("已有"/"全部" ~18px) and EN ("Owned"/"All" ~30px) across panels cols=1..5
+        int[] widths = { 36, 54, 72, 90, 108 }; // exact panelW for cols 1..5
+        for (int cols = 1; cols <= 5; cols++) {
+            int pw = widths[cols - 1];
+            int wZh = LayoutCalculator.resolveOwnedButtonWidth(pw, cols, true, 18);
+            int wEn = LayoutCalculator.resolveOwnedButtonWidth(pw, cols, true, 30);
+            ok(wZh >= 12 && wEn >= 12, "toggle width >= 12px for cols=" + cols);
+            int maxInner = pw - LayoutCalculator.PAD * 2 - LayoutCalculator.HEADER_BTN_H - LayoutCalculator.HEADER_BTN_GAP;
+            ok(wZh <= maxInner && wEn <= maxInner, "toggle width fits inside header beside Close for cols=" + cols);
+            if (cols >= 4) {
+                ok(wZh == 24, "cols=" + cols + " ZH '已有'/'全部' (18px) gets full 24px width");
+            }
+            if (cols >= 5) {
+                ok(wEn == 36, "cols=" + cols + " EN 'Owned'/'All' (30px) gets full 36px width");
+            }
+        }
+
+        // Verify live LayoutCalculator.compute non-overlap invariants at standard 1080p GUI scale 2 (960x540), 3 (640x360), 4 (480x270)
+        int[][] viewports = { {960, 540, 392, 187}, {640, 360, 232, 97}, {480, 270, 152, 52} };
+        int[] labelWidths = { 18, 30 }; // ZH, EN
+        for (int[] vp : viewports) {
+            for (int lw : labelWidths) {
+                LayoutCalculator.ComputedLayout lo = LayoutCalculator.compute(
+                        vp[0], vp[1], vp[2], vp[3], 176, 166,
+                        false, 6, true, true,
+                        0, 0, ExpandDirection.LEFT, false,
+                        0, true, true, true, lw
+                );
+                if (!lo.panelVisible) continue;
+                ok(!lo.ownedToggleRect.intersects(lo.closeRect),
+                        "no overlap owned/close at " + vp[0] + "x" + vp[1] + " lw=" + lw);
+                ok(lo.ownedToggleRect.x >= lo.panelRect.x + LayoutCalculator.PAD,
+                        "owned button stays inside panel left pad at " + vp[0] + "x" + vp[1] + " lw=" + lw);
+                ok(lo.ownedToggleRect.x + lo.ownedToggleRect.w + LayoutCalculator.HEADER_BTN_GAP == lo.closeRect.x,
+                        "owned/close gap exactly 2px at " + vp[0] + "x" + vp[1] + " lw=" + lw);
+                if (lo.editCategoryRect.w > 0) {
+                    ok(!lo.editCategoryRect.intersects(lo.ownedToggleRect)
+                            && lo.editCategoryRect.x + lo.editCategoryRect.w + LayoutCalculator.HEADER_BTN_GAP == lo.ownedToggleRect.x,
+                            "edit/owned non-overlapping with exact 2px gap at " + vp[0] + "x" + vp[1] + " lw=" + lw);
+                }
+                if (lo.columns == 5 && lw == 18) {
+                    ok(lo.ownedToggleRect.w >= 24, "5-col viewport fits full ZH '已有'/'全部' without truncation");
+                }
+                if (lo.columns == 5 && lw == 30) {
+                    ok(lo.ownedToggleRect.w >= 36, "5-col viewport fits full EN 'Owned'/'All' without truncation");
+                }
+            }
+        }
     }
 }

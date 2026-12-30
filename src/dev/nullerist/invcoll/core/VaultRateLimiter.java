@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class VaultRateLimiter {
     public static final long SYNC_COOLDOWN_MS = 1000L;
+    public static final long DEPOSIT_ALL_COOLDOWN_MS = 500L;
     public static final double ACTION_CAPACITY = 40.0;
     public static final double ACTION_REFILL_PER_SEC = 40.0;
 
@@ -19,6 +20,7 @@ public final class VaultRateLimiter {
         double tokens = ACTION_CAPACITY;
         long lastRefillMs;
         long lastSyncMs = Long.MIN_VALUE / 2;
+        long lastDepositAllMs = Long.MIN_VALUE / 2;
 
         Bucket(long nowMs) {
             this.lastRefillMs = nowMs;
@@ -26,6 +28,18 @@ public final class VaultRateLimiter {
     }
 
     private final Map<UUID, Bucket> buckets = new ConcurrentHashMap<>();
+
+    public boolean allowDepositAll(UUID playerId, long nowMs) {
+        if (playerId == null) return false;
+        Bucket b = buckets.computeIfAbsent(playerId, id -> new Bucket(nowMs));
+        synchronized (b) {
+            if (nowMs - b.lastDepositAllMs < DEPOSIT_ALL_COOLDOWN_MS) {
+                return false;
+            }
+            b.lastDepositAllMs = nowMs;
+            return true;
+        }
+    }
 
     public boolean allowSync(UUID playerId, long nowMs) {
         if (playerId == null) return false;

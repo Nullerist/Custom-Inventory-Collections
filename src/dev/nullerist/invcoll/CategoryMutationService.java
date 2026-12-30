@@ -25,12 +25,28 @@ import java.util.Set;
 public final class CategoryMutationService {
     public static final class MutationResult {
         public final boolean ok;
+        public final boolean silent;
+        public final boolean actionbar;
         public final String messageKey;
         public final Object[] args;
 
         public MutationResult(boolean ok, String messageKey, Object... args) {
+            this(ok, false, false, messageKey, args);
+        }
+
+        public static MutationResult silentOk() {
+            return new MutationResult(true, true, false, "", new Object[0]);
+        }
+
+        public static MutationResult actionbarOk(String messageKey, Object... args) {
+            return new MutationResult(true, false, true, messageKey, args);
+        }
+
+        private MutationResult(boolean ok, boolean silent, boolean actionbar, String messageKey, Object... args) {
             this.ok = ok;
-            this.messageKey = messageKey;
+            this.silent = silent;
+            this.actionbar = actionbar;
+            this.messageKey = messageKey == null ? "" : messageKey;
             this.args = args == null ? new Object[0] : args;
         }
     }
@@ -280,32 +296,60 @@ public final class CategoryMutationService {
     }
 
     public static void notifyPlayer(ServerPlayer player, MutationResult res) {
-        if (player == null || res == null) return;
-        player.m_5661_(Component.m_237110_(res.messageKey, res.args), false);
+        if (player == null || res == null || res.silent || res.messageKey.isEmpty()) return;
+        player.m_5661_(Component.m_237110_(res.messageKey, res.args), res.actionbar);
     }
 
     public static MutationResult updateQuiverPriority(ServerPlayer player, String variantId, int mode) {
+        return updateQuiverPriority(player, variantId, mode, true);
+    }
+
+    public static MutationResult updateQuiverPriority(ServerPlayer player, String variantId, int mode, boolean notifyClient) {
         if (player == null) return new MutationResult(false, "cmd.inventorycollections.cat.bad_id");
         final MutationResult[] out = new MutationResult[1];
         player.getCapability(VaultCapability.VAULT_CAP).ifPresent(vault -> {
             if (mode < 0) {
-                vault.getLedger().clearQuiverPriority();
+                boolean changed = vault.getLedger().clearQuiverPriority();
+                if (!changed) {
+                    out[0] = MutationResult.silentOk();
+                    return;
+                }
                 VaultNetwork.syncToPlayer(player);
-                out[0] = new MutationResult(true, "cmd.inventorycollections.quiver.cleared");
+                out[0] = notifyClient
+                        ? MutationResult.actionbarOk("msg.inventorycollections.quiver.cleared")
+                        : MutationResult.silentOk();
                 return;
             }
             if (variantId == null || variantId.length() != 64 || !variantId.matches("[0-9a-f]{64}")) {
                 out[0] = new MutationResult(false, "cmd.inventorycollections.cat.bad_rl");
                 return;
             }
+            dev.nullerist.invcoll.core.VariantKey k = vault.getLedger().findKeyByVariantId(variantId);
+            dev.nullerist.invcoll.core.VaultLedger.VaultEntry<CompoundTag> e = k == null ? null : vault.getLedger().getEntry(k);
+            Component arrowName = (e != null && e.payload() != null)
+                    ? CollectionCatalog.formatStackDisplayName(CollectionCatalog.deserializeSingleStack(e.payload()), k.itemId())
+                    : Component.m_237113_(k != null ? k.itemId() : variantId.substring(0, 8));
+
             if (mode == 0) {
-                vault.getLedger().removeFromQuiverPriority(variantId);
+                boolean changed = vault.getLedger().removeFromQuiverPriority(variantId);
+                if (!changed) {
+                    out[0] = MutationResult.silentOk();
+                    return;
+                }
                 VaultNetwork.syncToPlayer(player);
-                out[0] = new MutationResult(true, "cmd.inventorycollections.quiver.unpinned");
+                out[0] = notifyClient
+                        ? MutationResult.actionbarOk("msg.inventorycollections.quiver.unpinned", arrowName)
+                        : MutationResult.silentOk();
             } else {
-                vault.getLedger().moveQuiverPriority(variantId, 0);
+                boolean changed = vault.getLedger().moveQuiverPriority(variantId, 0);
+                if (!changed) {
+                    out[0] = MutationResult.silentOk();
+                    return;
+                }
                 VaultNetwork.syncToPlayer(player);
-                out[0] = new MutationResult(true, "cmd.inventorycollections.quiver.updated", variantId.substring(0, 8), 1);
+                out[0] = notifyClient
+                        ? MutationResult.actionbarOk("msg.inventorycollections.quiver.pinned", arrowName, 1)
+                        : MutationResult.silentOk();
             }
         });
         return out[0] != null ? out[0] : new MutationResult(false, "cmd.inventorycollections.cat.bad_rl");

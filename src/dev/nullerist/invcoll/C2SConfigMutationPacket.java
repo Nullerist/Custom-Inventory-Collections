@@ -86,7 +86,11 @@ public final class C2SConfigMutationPacket {
     }
 
     public static C2SConfigMutationPacket setQuiverPriority(String variantId, int mode) {
-        return new C2SConfigMutationPacket(OP_SET_QUIVER_PRIORITY, variantId, "", "minecraft:chest", mode, true, 0L, null, null, null, null);
+        return setQuiverPriority(variantId, mode, false);
+    }
+
+    public static C2SConfigMutationPacket setQuiverPriority(String variantId, int mode, boolean notifyClient) {
+        return new C2SConfigMutationPacket(OP_SET_QUIVER_PRIORITY, variantId, "", "minecraft:chest", mode, notifyClient, 0L, null, null, null, null);
     }
 
     public static C2SConfigMutationPacket batchItemCaps(Map<String, Long> caps) {
@@ -205,7 +209,7 @@ public final class C2SConfigMutationPacket {
                     res = CategoryMutationService.setPlayerVariantCap(sender, pkt.id, pkt.capacityOverride);
                     break;
                 case OP_SET_QUIVER_PRIORITY:
-                    res = CategoryMutationService.updateQuiverPriority(sender, pkt.id, pkt.orderOrDelta);
+                    res = CategoryMutationService.updateQuiverPriority(sender, pkt.id, pkt.orderOrDelta, pkt.enabled);
                     break;
                 case OP_BATCH_ITEM_CAPS:
                     res = CategoryMutationService.batchSetPlayerVariantCaps(sender, pkt.batchItemCaps);

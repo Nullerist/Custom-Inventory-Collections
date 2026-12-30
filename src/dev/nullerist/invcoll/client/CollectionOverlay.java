@@ -7,6 +7,7 @@ import dev.nullerist.invcoll.InventoryCollectionsClientConfig;
 import dev.nullerist.invcoll.VaultActionHandler;
 import dev.nullerist.invcoll.VaultNetwork;
 import dev.nullerist.invcoll.core.CategoryDefinition;
+import dev.nullerist.invcoll.core.ContainerSlotPolicy;
 import dev.nullerist.invcoll.core.CountFormatter;
 import dev.nullerist.invcoll.core.ExpandDirection;
 import dev.nullerist.invcoll.core.LayoutCalculator;
@@ -17,9 +18,11 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.recipebook.RecipeUpdateListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
@@ -36,20 +39,19 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Pure Forge ScreenEvent overlay for Custom Inventory Collections 0.3.0-alpha.
- * Preserves ALL accepted interactions (16x16 drawer icon, entry drag + context menu,
- * Shift+Left-Drag sweep, right-click half-withdraw, Sophisticated Backpack, Curios auto-suspend).
- *
- * 0.3.0-alpha additions:
- * - Scrollable category rail with up/down arrows (supports up to 64 categories).
- * - Always-reachable '+' button at bottom of expanded rail -> opens {@link CategoryEditorScreen}.
- * - Right-click any non-recovery category button (empty cursor) OR panel header edit button -> edit category.
+ * Pure Forge ScreenEvent overlay for Custom Inventory Collections 1.0.1.
+ * - ZERO Mixins, zero hard dependencies on JEI / Curios / MouseTweaks / IPN / Sophisticated Backpacks.
+ * - Supports vanilla {@code InventoryScreen} AND eligible {@link AbstractContainerScreen}s
+ *   (Chest, Ender Chest, Crafting Table, Furnace, and compatible mod GUIs with >= 27 verified
+ *   unique active player main-backpack slots). Excludes Creative & Curios screens cleanly.
+ * - Unified anchor: expanded panel follows the draggable rail live with dynamic edge flipping.
+ * - Unified 12px header toolbar: Edit, dynamically fitted All/Owned toggle, Close all aligned.
+ * - Global One-Click Deposit button on the rail (default: main backpack; Shift+Click: includes hotbar).
+ * - Uses localized arrow names & default-OFF actionbar notification toggle for quiver priority changes.
  */
 public final class CollectionOverlay {
     private static final ResourceLocation ENTRY_ICON_TEX =
             new ResourceLocation("inventorycollections", "textures/gui/collection_entry.png");
-    private static final int INV_SLOT_MIN = 9;
-    private static final int INV_SLOT_MAX = 44;
 
     private static boolean categoriesExpanded = false;
     private static String selectedCategoryId = null;
@@ -121,8 +123,28 @@ public final class CollectionOverlay {
         ClientVaultCache.resetOnDisconnect();
     }
 
-    private static boolean isRecipeBookOpen(InventoryScreen inv) {
-        return inv.m_5564_() != null && inv.m_5564_().m_100385_();
+    private static AbstractContainerScreen<?> asEligibleScreen(Screen screen) {
+        if (!(screen instanceof AbstractContainerScreen<?>)) return null;
+        AbstractContainerScreen<?> acs = (AbstractContainerScreen<?>) screen;
+        Player player = Minecraft.m_91087_().f_91074_;
+        if (player == null || acs.m_6262_() == null) return null;
+        int playerMainSlots = VaultActionHandler.countPlayerMainSlots(acs.m_6262_(), player);
+        Class<?> cls = acs.getClass();
+        boolean eligible = ContainerSlotPolicy.isScreenClassEligible(
+                cls.getSimpleName(),
+                cls.getName(),
+                playerMainSlots,
+                InventoryCollectionsClientConfig.isShowInContainerScreens()
+        );
+        return eligible ? acs : null;
+    }
+
+    private static boolean isRecipeBookOpen(AbstractContainerScreen<?> acs) {
+        if (acs instanceof RecipeUpdateListener) {
+            RecipeUpdateListener rul = (RecipeUpdateListener) acs;
+            return rul.m_5564_() != null && rul.m_5564_().m_100385_();
+        }
+        return false;
     }
 
     private static CategoryDefinition resolveSelectedCategory() {
@@ -132,19 +154,24 @@ public final class CollectionOverlay {
         return found;
     }
 
-    private static LayoutCalculator.ComputedLayout computeLayout(InventoryScreen inv) {
+    private static LayoutCalculator.ComputedLayout computeLayout(AbstractContainerScreen<?> acs) {
         List<CategoryDefinition> cats = ClientVaultCache.getVisibleCategories();
         CategoryDefinition sel = resolveSelectedCategory();
         int ox = entryDragging ? liveOffsetX : InventoryCollectionsClientConfig.getEntryOffsetX();
         int oy = entryDragging ? liveOffsetY : InventoryCollectionsClientConfig.getEntryOffsetY();
         boolean showAdd = ClientVaultCache.isAllowCustomCategories();
         boolean showEdit = sel != null && !sel.isRecoveryView() && ClientVaultCache.isAllowCustomCategories();
+        Font font = Minecraft.m_91087_().f_91062_;
+        int ownedLabelW = font == null ? 0 : Math.max(
+                font.m_92895_(Component.m_237115_("gui.inventorycollections.toggle.owned").getString()),
+                font.m_92895_(Component.m_237115_("gui.inventorycollections.toggle.all").getString())
+        );
         LayoutCalculator.ComputedLayout layout = LayoutCalculator.compute(
-                inv.f_96543_, inv.f_96544_,
-                inv.getGuiLeft(), inv.getGuiTop(), inv.getXSize(), inv.getYSize(),
-                isRecipeBookOpen(inv), cats.size(), categoriesExpanded, sel != null,
+                acs.f_96543_, acs.f_96544_,
+                acs.getGuiLeft(), acs.getGuiTop(), acs.getXSize(), acs.getYSize(),
+                isRecipeBookOpen(acs), cats.size(), categoriesExpanded, sel != null,
                 ox, oy, InventoryCollectionsClientConfig.getExpandDirection(), contextMenuOpen,
-                railScrollOffset, showAdd, showEdit
+                railScrollOffset, showAdd, showEdit, true, ownedLabelW
         );
         railScrollOffset = layout.railScrollOffset;
         return layout;
@@ -191,12 +218,19 @@ public final class CollectionOverlay {
         return Math.max(0, totalRows - visibleRows);
     }
 
-    private static Slot findMainInventorySlotAt(InventoryScreen inv, double mx, double my) {
-        int gl = inv.getGuiLeft();
-        int gt = inv.getGuiTop();
-        for (int idx = INV_SLOT_MIN; idx <= INV_SLOT_MAX; idx++) {
-            Slot slot = inv.m_6262_().m_38853_(idx);
-            if (slot == null) continue;
+    /**
+     * Strictly resolves ONLY player-owned storage slots (hotbar 0..8 + main backpack 9..35).
+     * NEVER matches chest/furnace/crafting/result/armor/offhand slots!
+     */
+    private static Slot findPlayerStorageSlotAt(AbstractContainerScreen<?> acs, double mx, double my) {
+        Player player = Minecraft.m_91087_().f_91074_;
+        if (player == null) return null;
+        int gl = acs.getGuiLeft();
+        int gt = acs.getGuiTop();
+        for (Slot slot : acs.m_6262_().f_38839_) {
+            if (slot == null || slot.f_40218_ != player.m_150109_()) continue;
+            if (!slot.m_6659_()) continue;
+            if (!ContainerSlotPolicy.isPlayerStorageIndex(slot.getSlotIndex())) continue;
             int sx = gl + slot.f_40220_;
             int sy = gt + slot.f_40221_;
             if (mx >= sx - 1 && mx < sx + 17 && my >= sy - 1 && my < sy + 17) return slot;
@@ -204,17 +238,18 @@ public final class CollectionOverlay {
         return null;
     }
 
-    private static void trySweepDepositSlot(InventoryScreen inv, CategoryDefinition sel, Slot slot) {
-        if (slot == null || sel == null || sel.isRecoveryView()) return;
-        int idx = slot.f_40219_;
-        if (idx < INV_SLOT_MIN || idx > INV_SLOT_MAX) return;
-        if (sweptSlots.contains(idx)) return;
+    private static void trySweepDepositSlot(AbstractContainerScreen<?> acs, CategoryDefinition sel, Slot slot) {
+        Player player = Minecraft.m_91087_().f_91074_;
+        if (player == null || slot == null || sel == null || sel.isRecoveryView()) return;
+        if (slot.f_40218_ != player.m_150109_() || !ContainerSlotPolicy.isPlayerStorageIndex(slot.getSlotIndex())) return;
+        int menuIdx = slot.f_40219_;
+        if (sweptSlots.contains(menuIdx)) return;
         if (!slot.m_6657_()) return;
         if (!CollectionCatalog.matchesCategory(slot.m_7993_(), sel)) return;
-        sweptSlots.add(idx);
+        sweptSlots.add(menuIdx);
         VaultNetwork.sendToServer(new C2SVaultActionPacket(
                 VaultActionHandler.Action.QUICK_DEPOSIT_SLOT.code,
-                inv.m_6262_().f_38840_, sel.id, "", idx, false
+                acs.m_6262_().f_38840_, sel.id, "", menuIdx, false
         ));
     }
 
@@ -246,9 +281,9 @@ public final class CollectionOverlay {
 
     private static void onScreenInit(ScreenEvent.Init.Post event) {
         resetInputState();
-        if (!(event.getScreen() instanceof InventoryScreen)) return;
-        InventoryScreen inv = (InventoryScreen) event.getScreen();
-        ensureSearchBox(computeLayout(inv));
+        AbstractContainerScreen<?> acs = asEligibleScreen(event.getScreen());
+        if (acs == null) return;
+        ensureSearchBox(computeLayout(acs));
         ClientVaultCache.requestInitialSync(System.currentTimeMillis());
     }
 
@@ -257,10 +292,10 @@ public final class CollectionOverlay {
     }
 
     private static void onRenderPost(ScreenEvent.Render.Post event) {
-        if (!(event.getScreen() instanceof InventoryScreen)) return;
+        AbstractContainerScreen<?> acs = asEligibleScreen(event.getScreen());
+        if (acs == null) return;
         ClientVaultCache.tickPendingResync(System.currentTimeMillis());
-        InventoryScreen inv = (InventoryScreen) event.getScreen();
-        if (SWEEP_WITHDRAW.isActive() && (!Screen.m_96638_() || !inv.m_6262_().m_142621_().m_41619_())) {
+        if (SWEEP_WITHDRAW.isActive() && (!Screen.m_96638_() || !acs.m_6262_().m_142621_().m_41619_())) {
             SWEEP_WITHDRAW.cancel();
         }
         GuiGraphics gfx = event.getGuiGraphics();
@@ -271,7 +306,7 @@ public final class CollectionOverlay {
 
         List<CategoryDefinition> cats = ClientVaultCache.getVisibleCategories();
         CategoryDefinition sel = resolveSelectedCategory();
-        LayoutCalculator.ComputedLayout layout = computeLayout(inv);
+        LayoutCalculator.ComputedLayout layout = computeLayout(acs);
         ensureSearchBox(layout);
         boolean locked = InventoryCollectionsClientConfig.isLocked();
         ExpandDirection prefDir = InventoryCollectionsClientConfig.getExpandDirection();
@@ -295,11 +330,17 @@ public final class CollectionOverlay {
                     layout.entryRect.x + 17, layout.entryRect.y + 4, 0xFF8CC4FF);
         }
 
-        // Scrollable category rail + always-reachable '+' create button
+        // Scrollable category rail + global One-Click Deposit + always-reachable '+' button
         if (categoriesExpanded) {
+            if (layout.depositAllRect.w > 0) {
+                boolean hovDep = !entryDragging && layout.depositAllRect.contains(mx, my);
+                boolean shiftHeld = Screen.m_96638_();
+                drawSlotButton(gfx, layout.depositAllRect, shiftHeld && hovDep, hovDep);
+                drawDepositAllIcon(gfx, layout.depositAllRect, hovDep ? (shiftHeld ? 0xFFFFD466 : 0xFF9DF0B5) : 0xFFD8E4F8);
+            }
             if (layout.railScrollable) {
-                drawMiniArrow(gfx, font, layout.railScrollUpRect, "▲", layout.railScrollOffset > 0, layout.railScrollUpRect.contains(mx, my));
-                drawMiniArrow(gfx, font, layout.railScrollDownRect, "▼", layout.railScrollOffset < layout.maxRailScroll, layout.railScrollDownRect.contains(mx, my));
+                drawMiniArrow(gfx, font, layout.railScrollUpRect, "▲", layout.railScrollOffset > 0, !entryDragging && layout.railScrollUpRect.contains(mx, my));
+                drawMiniArrow(gfx, font, layout.railScrollDownRect, "▼", layout.railScrollOffset < layout.maxRailScroll, !entryDragging && layout.railScrollDownRect.contains(mx, my));
             }
             for (int i = 0; i < layout.categoryRects.size(); i++) {
                 int catIdx = layout.railScrollOffset + i;
@@ -307,53 +348,52 @@ public final class CollectionOverlay {
                 CategoryDefinition c = cats.get(catIdx);
                 LayoutCalculator.Rect r = layout.categoryRects.get(i);
                 boolean active = sel != null && sel.id.equals(c.id);
-                drawSlotButton(gfx, r, active, r.contains(mx, my));
+                drawSlotButton(gfx, r, active, !entryDragging && r.contains(mx, my));
                 gfx.m_280203_(CollectionCatalog.resolveCategoryIcon(c), r.x + 1, r.y + 1);
             }
             if (layout.addCategoryRect.w > 0) {
-                boolean hovAdd = layout.addCategoryRect.contains(mx, my);
+                boolean hovAdd = !entryDragging && layout.addCategoryRect.contains(mx, my);
                 drawSlotButton(gfx, layout.addCategoryRect, false, hovAdd);
-                gfx.m_280488_(font, "+", layout.addCategoryRect.x + 6, layout.addCategoryRect.y + 5, hovAdd ? 0xFF9DF0B5 : 0xFFE8E8F0);
+                drawCenteredText(gfx, font, layout.addCategoryRect, "+", hovAdd ? 0xFF9DF0B5 : 0xFFE8E8F0);
             }
         }
 
-        // Collection panel
+        // Collection panel (unified anchor follows rail live; unified 12px header toolbar)
         if (layout.panelVisible && sel != null) {
             LayoutCalculator.Rect pr = layout.panelRect;
             gfx.m_280509_(pr.x, pr.y, pr.x + pr.w, pr.y + pr.h, 0xF0222228);
             drawBorder(gfx, pr, sel.isRecoveryView() ? 0xFFD69A4C : 0xFF6B6E7A);
 
             int titleLimitX = layout.editCategoryRect.w > 0 ? layout.editCategoryRect.x : layout.ownedToggleRect.x;
-            String title = CollectionCatalog.resolveCategoryTitle(sel).getString();
-            int maxTitleW = Math.max(12, titleLimitX - pr.x - 6);
-            if (font.m_92895_(title) > maxTitleW) {
-                title = font.m_92834_(title, Math.max(4, maxTitleW - 6)) + "..";
+            int maxTitleW = titleLimitX - pr.x - LayoutCalculator.PAD - 2;
+            if (maxTitleW >= 8) {
+                String title = CollectionCatalog.resolveCategoryTitle(sel).getString();
+                if (font.m_92895_(title) > maxTitleW) {
+                    title = font.m_92834_(title, Math.max(4, maxTitleW - 6)) + "..";
+                }
+                int titleY = layout.closeRect.y + (layout.closeRect.h - 8) / 2;
+                gfx.m_280488_(font, title, pr.x + LayoutCalculator.PAD, titleY, sel.isRecoveryView() ? 0xFFFFD488 : 0xFFE8E8F0);
             }
-            gfx.m_280488_(font, title, pr.x + 5, pr.y + 5, sel.isRecoveryView() ? 0xFFFFD488 : 0xFFE8E8F0);
 
             if (layout.editCategoryRect.w > 0) {
-                boolean hovEdit = layout.editCategoryRect.contains(mx, my);
-                gfx.m_280509_(layout.editCategoryRect.x, layout.editCategoryRect.y,
-                        layout.editCategoryRect.x + layout.editCategoryRect.w,
-                        layout.editCategoryRect.y + layout.editCategoryRect.h,
-                        hovEdit ? 0xFF45516A : 0xFF32343F);
-                drawBorder(gfx, layout.editCategoryRect, hovEdit ? 0xFF8CC4FF : 0xFF5A5D6A);
-                gfx.m_280488_(font, "✎", layout.editCategoryRect.x + 2, layout.editCategoryRect.y + 2, 0xFFE8E8F0);
+                boolean hovEdit = !entryDragging && layout.editCategoryRect.contains(mx, my);
+                drawHeaderButton(gfx, font, layout.editCategoryRect, "✎", false, hovEdit, 0xFFE8E8F0);
             }
 
-            boolean hovOwned = layout.ownedToggleRect.contains(mx, my);
-            gfx.m_280509_(layout.ownedToggleRect.x, layout.ownedToggleRect.y,
-                    layout.ownedToggleRect.x + layout.ownedToggleRect.w,
-                    layout.ownedToggleRect.y + layout.ownedToggleRect.h,
-                    ownedOnly ? 0xFF3E6E4A : (hovOwned ? 0xFF454754 : 0xFF32343F));
-            drawBorder(gfx, layout.ownedToggleRect, ownedOnly ? 0xFF6CCF83 : 0xFF5A5D6A);
-            String ownLbl = ownedOnly ? "有" : "全";
-            int lw = font.m_92895_(ownLbl);
-            gfx.m_280488_(font, ownLbl, layout.ownedToggleRect.x + (layout.ownedToggleRect.w - lw) / 2, layout.ownedToggleRect.y + 2, 0xFFFFFFFF);
+            boolean hovOwned = !entryDragging && layout.ownedToggleRect.contains(mx, my);
+            String ownLbl = Component.m_237115_(ownedOnly ? "gui.inventorycollections.toggle.owned" : "gui.inventorycollections.toggle.all").getString();
+            int availOwnW = layout.ownedToggleRect.w - 2;
+            if (font.m_92895_(ownLbl) > availOwnW) {
+                if (ownLbl.length() > 3 && font.m_92895_(ownLbl.substring(0, 3)) <= availOwnW) {
+                    ownLbl = ownLbl.substring(0, 3);
+                } else {
+                    ownLbl = ownLbl.substring(0, 1);
+                }
+            }
+            drawHeaderButton(gfx, font, layout.ownedToggleRect, ownLbl, ownedOnly, hovOwned, 0xFFFFFFFF);
 
-            boolean hovClose = layout.closeRect.contains(mx, my);
-            gfx.m_280509_(layout.closeRect.x, layout.closeRect.y, layout.closeRect.x + layout.closeRect.w, layout.closeRect.y + layout.closeRect.h, hovClose ? 0xFFAA3B3B : 0xFF3A3C48);
-            gfx.m_280488_(font, "x", layout.closeRect.x + 2, layout.closeRect.y + 1, 0xFFFFFFFF);
+            boolean hovClose = !entryDragging && layout.closeRect.contains(mx, my);
+            drawHeaderButton(gfx, font, layout.closeRect, "×", false, hovClose, hovClose ? 0xFFFFC0C0 : 0xFFE8E8F0, hovClose ? 0xFFAA3B3B : 0xFF3A3C48);
 
             searchBox.m_88315_(gfx, mx, my, pt);
 
@@ -370,7 +410,7 @@ public final class CollectionOverlay {
                 LayoutCalculator.Rect sr = layout.slotRect(local);
                 if (sr == null) continue;
                 int dataIdx = startIdx + local;
-                boolean hovered = sr.contains(mx, my);
+                boolean hovered = !entryDragging && sr.contains(mx, my);
                 gfx.m_280509_(sr.x, sr.y, sr.x + sr.w, sr.y + sr.h, hovered ? 0xFF3F4352 : 0xFF2C2E38);
                 gfx.m_280509_(sr.x + 1, sr.y + 1, sr.x + sr.w - 1, sr.y + sr.h - 1, hovered ? 0xFF343846 : 0xFF1E2028);
                 if (dataIdx < entries.size()) {
@@ -462,7 +502,13 @@ public final class CollectionOverlay {
                 }
                 gfx.m_280677_(font, tip, Optional.empty(), mx, my);
             } else if (categoriesExpanded) {
-                if (layout.addCategoryRect.contains(mx, my)) {
+                if (layout.depositAllRect.contains(mx, my)) {
+                    List<Component> tip = new ArrayList<>();
+                    tip.add(Component.m_237115_("gui.inventorycollections.deposit_all.title"));
+                    tip.add(Component.m_237115_("gui.inventorycollections.deposit_all.hint_default"));
+                    tip.add(Component.m_237115_("gui.inventorycollections.deposit_all.hint_shift"));
+                    gfx.m_280677_(font, tip, Optional.empty(), mx, my);
+                } else if (layout.addCategoryRect.contains(mx, my)) {
                     gfx.m_280557_(font, Component.m_237115_("gui.inventorycollections.editor.add_hint"), mx, my);
                 } else {
                     for (int i = 0; i < layout.categoryRects.size(); i++) {
@@ -480,7 +526,8 @@ public final class CollectionOverlay {
                                     ItemStack ps = CollectionCatalog.deserializeSingleStack(pref.payload());
                                     if (!ps.m_41619_()) {
                                         tip.add(Component.m_237110_("gui.inventorycollections.quiver.preferred",
-                                                ps.m_41786_(), CountFormatter.formatExact(pref.count())));
+                                                CollectionCatalog.formatStackDisplayName(ps, pref.key().itemId()),
+                                                CountFormatter.formatExact(pref.count())));
                                     }
                                 }
                             }
@@ -496,10 +543,41 @@ public final class CollectionOverlay {
         }
     }
 
+    private static void drawDepositAllIcon(GuiGraphics gfx, LayoutCalculator.Rect r, int color) {
+        int cx = r.x + r.w / 2;
+        // Clean original procedural inbox / down-arrow glyph (centered inside 18x18)
+        gfx.m_280509_(cx - 1, r.y + 3, cx + 1, r.y + 10, color);
+        gfx.m_280509_(cx - 3, r.y + 8, cx + 3, r.y + 10, color);
+        gfx.m_280509_(cx - 2, r.y + 10, cx + 2, r.y + 11, color);
+        gfx.m_280509_(cx - 1, r.y + 11, cx + 1, r.y + 12, color);
+        // Tray base
+        gfx.m_280509_(r.x + 4, r.y + 13, r.x + 14, r.y + 15, color);
+        gfx.m_280509_(r.x + 4, r.y + 11, r.x + 6, r.y + 14, color);
+        gfx.m_280509_(r.x + 12, r.y + 11, r.x + 14, r.y + 14, color);
+    }
+
+    private static void drawHeaderButton(GuiGraphics gfx, Font font, LayoutCalculator.Rect r, String label, boolean active, boolean hovered, int fg) {
+        int bg = active ? 0xFF3E6E4A : (hovered ? 0xFF45516A : 0xFF32343F);
+        drawHeaderButton(gfx, font, r, label, active, hovered, fg, bg);
+    }
+
+    private static void drawHeaderButton(GuiGraphics gfx, Font font, LayoutCalculator.Rect r, String label, boolean active, boolean hovered, int fg, int bg) {
+        gfx.m_280509_(r.x, r.y, r.x + r.w, r.y + r.h, bg);
+        drawBorder(gfx, r, active ? 0xFF6CCF83 : (hovered ? 0xFF8CC4FF : 0xFF5A5D6A));
+        drawCenteredText(gfx, font, r, label, fg);
+    }
+
+    private static void drawCenteredText(GuiGraphics gfx, Font font, LayoutCalculator.Rect r, String label, int color) {
+        int tw = font.m_92895_(label);
+        int tx = r.x + (r.w - tw) / 2;
+        int ty = r.y + (r.h - 8) / 2;
+        gfx.m_280488_(font, label, tx, ty, color);
+    }
+
     private static void drawMiniArrow(GuiGraphics gfx, Font font, LayoutCalculator.Rect r, String sym, boolean enabled, boolean hovered) {
         gfx.m_280509_(r.x, r.y, r.x + r.w, r.y + r.h, hovered && enabled ? 0xFF394154 : 0xFF222530);
         drawBorder(gfx, r, enabled ? 0xFF5A6275 : 0xFF363945);
-        gfx.m_280488_(font, sym, r.x + 5, r.y + 1, enabled ? 0xFFDDE4F2 : 0xFF5B6070);
+        drawCenteredText(gfx, font, r, sym, enabled ? 0xFFDDE4F2 : 0xFF5B6070);
     }
 
     private static void drawMenuRow(GuiGraphics gfx, Font font, LayoutCalculator.Rect r, String label, boolean hovered, int color) {
@@ -507,18 +585,18 @@ public final class CollectionOverlay {
         String text = label;
         int maxW = Math.max(8, r.w - 6);
         if (font.m_92895_(text) > maxW) text = font.m_92834_(text, maxW - 6) + "...";
-        gfx.m_280488_(font, text, r.x + 3, r.y + 3, color);
+        gfx.m_280488_(font, text, r.x + 3, r.y + (r.h - 8) / 2, color);
     }
 
     private static void onMousePressed(ScreenEvent.MouseButtonPressed.Pre event) {
-        if (!(event.getScreen() instanceof InventoryScreen)) return;
-        InventoryScreen inv = (InventoryScreen) event.getScreen();
+        AbstractContainerScreen<?> acs = asEligibleScreen(event.getScreen());
+        if (acs == null) return;
         double mx = event.getMouseX();
         double my = event.getMouseY();
         int btn = event.getButton();
         List<CategoryDefinition> cats = ClientVaultCache.getVisibleCategories();
         CategoryDefinition sel = resolveSelectedCategory();
-        LayoutCalculator.ComputedLayout layout = computeLayout(inv);
+        LayoutCalculator.ComputedLayout layout = computeLayout(acs);
         ensureSearchBox(layout);
 
         if (contextMenuOpen && layout.contextMenuVisible) {
@@ -551,28 +629,47 @@ public final class CollectionOverlay {
         if (layout.entryRect.contains(mx, my)) {
             if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
                 ownedMouseButton = btn;
-                if (inv.m_6262_().m_142621_().m_41619_()) {
+                if (acs.m_6262_().m_142621_().m_41619_()) {
+                    // Initialize drag from clamped live coordinates to prevent any first-pixel jump!
+                    int[] clamped = LayoutCalculator.clampEntryOffset(
+                            acs.f_96543_, acs.f_96544_,
+                            acs.getGuiLeft(), acs.getGuiTop(), acs.getXSize(), acs.getYSize(),
+                            isRecipeBookOpen(acs),
+                            InventoryCollectionsClientConfig.getEntryOffsetX(),
+                            InventoryCollectionsClientConfig.getEntryOffsetY()
+                    );
                     entryDragCandidate = true;
                     entryDragging = false;
                     dragStartMouseX = mx;
                     dragStartMouseY = my;
-                    dragStartOffsetX = InventoryCollectionsClientConfig.getEntryOffsetX();
-                    dragStartOffsetY = InventoryCollectionsClientConfig.getEntryOffsetY();
-                    liveOffsetX = dragStartOffsetX;
-                    liveOffsetY = dragStartOffsetY;
+                    dragStartOffsetX = clamped[0];
+                    dragStartOffsetY = clamped[1];
+                    liveOffsetX = clamped[0];
+                    liveOffsetY = clamped[1];
                 }
                 event.setCanceled(true);
                 return;
             }
             if (btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
                 ownedMouseButton = btn;
-                if (inv.m_6262_().m_142621_().m_41619_()) contextMenuOpen = !contextMenuOpen;
+                if (acs.m_6262_().m_142621_().m_41619_()) contextMenuOpen = !contextMenuOpen;
                 event.setCanceled(true);
                 return;
             }
         }
 
         if (categoriesExpanded) {
+            if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && layout.depositAllRect.contains(mx, my)) {
+                ownedMouseButton = btn;
+                if (acs.m_6262_().m_142621_().m_41619_()) {
+                    VaultNetwork.sendToServer(new C2SVaultActionPacket(
+                            VaultActionHandler.Action.DEPOSIT_ALL_MATCHING.code,
+                            acs.m_6262_().f_38840_, "", "", -1, Screen.m_96638_()
+                    ));
+                }
+                event.setCanceled(true);
+                return;
+            }
             if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && layout.railScrollable) {
                 if (layout.railScrollUpRect.contains(mx, my)) {
                     railScrollOffset = Math.max(0, railScrollOffset - 1);
@@ -589,8 +686,8 @@ public final class CollectionOverlay {
             }
             if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && layout.addCategoryRect.contains(mx, my)) {
                 ownedMouseButton = btn;
-                if (inv.m_6262_().m_142621_().m_41619_() && !Screen.m_96638_()) {
-                    Minecraft.m_91087_().m_91152_(new CategoryEditorScreen(inv, null, true));
+                if (acs.m_6262_().m_142621_().m_41619_() && !Screen.m_96638_()) {
+                    Minecraft.m_91087_().m_91152_(new CategoryEditorScreen(acs, null, true));
                 }
                 event.setCanceled(true);
                 return;
@@ -602,9 +699,9 @@ public final class CollectionOverlay {
                     CategoryDefinition clicked = cats.get(catIdx);
                     if (btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
                         ownedMouseButton = btn;
-                        if (inv.m_6262_().m_142621_().m_41619_() && !Screen.m_96638_()
+                        if (acs.m_6262_().m_142621_().m_41619_() && !Screen.m_96638_()
                                 && !clicked.isRecoveryView() && ClientVaultCache.isAllowCustomCategories()) {
-                            Minecraft.m_91087_().m_91152_(new CategoryEditorScreen(inv, clicked, false));
+                            Minecraft.m_91087_().m_91152_(new CategoryEditorScreen(acs, clicked, false));
                         }
                         event.setCanceled(true);
                         return;
@@ -626,7 +723,7 @@ public final class CollectionOverlay {
             if (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && layout.editCategoryRect.contains(mx, my)) {
                 ownedMouseButton = btn;
                 if (!sel.isRecoveryView() && ClientVaultCache.isAllowCustomCategories()) {
-                    Minecraft.m_91087_().m_91152_(new CategoryEditorScreen(inv, sel, false));
+                    Minecraft.m_91087_().m_91152_(new CategoryEditorScreen(acs, sel, false));
                 }
                 event.setCanceled(true);
                 return;
@@ -667,8 +764,8 @@ public final class CollectionOverlay {
             }
 
             if (layout.gridRect.contains(mx, my) && (btn == GLFW.GLFW_MOUSE_BUTTON_LEFT || btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT)) {
-                int containerId = inv.m_6262_().f_38840_;
-                ItemStack carried = inv.m_6262_().m_142621_();
+                int containerId = acs.m_6262_().f_38840_;
+                ItemStack carried = acs.m_6262_().m_142621_();
                 boolean rightClick = (btn == GLFW.GLFW_MOUSE_BUTTON_RIGHT);
                 boolean shift = Screen.m_96638_();
 
@@ -681,12 +778,13 @@ public final class CollectionOverlay {
                 } else if (clickedEntry != null && clickedEntry.isOwned()) {
                     if ("quiver".equals(sel.id) && Screen.m_96637_()) {
                         // Ctrl + L-Click pins to priority #1; Ctrl + R-Click unpins.
+                        // Default OFF notification toggle avoids chat spam.
+                        boolean notify = InventoryCollectionsClientConfig.isShowQuiverPriorityNotifications();
                         VaultNetwork.sendToServer(C2SConfigMutationPacket.setQuiverPriority(
-                                clickedEntry.key.variantId(), rightClick ? 0 : 1));
+                                clickedEntry.key.variantId(), rightClick ? 0 : 1, notify));
                     } else {
                         int maxStack = Math.max(1, clickedEntry.stack.m_41741_());
                         if (shift && !rightClick) {
-                            // P1: Start Shift+Left-Drag quick withdraw tracked by stable variantId.
                             SWEEP_WITHDRAW.begin(hit.localSlot, scrollRow, clickedEntry.key.variantId());
                             lastDragX = mx;
                             lastDragY = my;
@@ -715,15 +813,15 @@ public final class CollectionOverlay {
                 return;
             }
 
-            if (!sel.isRecoveryView() && btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && Screen.m_96638_() && inv.m_6262_().m_142621_().m_41619_()) {
-                Slot hit = findMainInventorySlotAt(inv, mx, my);
+            if (!sel.isRecoveryView() && btn == GLFW.GLFW_MOUSE_BUTTON_LEFT && Screen.m_96638_() && acs.m_6262_().m_142621_().m_41619_()) {
+                Slot hit = findPlayerStorageSlotAt(acs, mx, my);
                 if (hit != null && hit.m_6657_() && CollectionCatalog.matchesCategory(hit.m_7993_(), sel)) {
                     shiftDraggingInventory = true;
                     ownedMouseButton = btn;
                     sweptSlots.clear();
                     lastDragX = mx;
                     lastDragY = my;
-                    trySweepDepositSlot(inv, sel, hit);
+                    trySweepDepositSlot(acs, sel, hit);
                     event.setCanceled(true);
                     return;
                 }
@@ -732,15 +830,15 @@ public final class CollectionOverlay {
     }
 
     private static void onMouseDragged(ScreenEvent.MouseDragged.Pre event) {
-        if (!(event.getScreen() instanceof InventoryScreen)) return;
-        InventoryScreen inv = (InventoryScreen) event.getScreen();
+        AbstractContainerScreen<?> acs = asEligibleScreen(event.getScreen());
+        if (acs == null) return;
         int btn = event.getMouseButton();
         double mx = event.getMouseX();
         double my = event.getMouseY();
 
         if (entryDragCandidate || entryDragging) {
             boolean canDrag = btn == GLFW.GLFW_MOUSE_BUTTON_LEFT
-                    && inv.m_6262_().m_142621_().m_41619_()
+                    && acs.m_6262_().m_142621_().m_41619_()
                     && !Screen.m_96638_()
                     && !InventoryCollectionsClientConfig.isLocked();
             if (!canDrag) {
@@ -755,9 +853,9 @@ public final class CollectionOverlay {
                 int rawOx = dragStartOffsetX + (int) Math.round(mx - dragStartMouseX);
                 int rawOy = dragStartOffsetY + (int) Math.round(my - dragStartMouseY);
                 int[] clamped = LayoutCalculator.clampEntryOffset(
-                        inv.f_96543_, inv.f_96544_,
-                        inv.getGuiLeft(), inv.getGuiTop(), inv.getXSize(), inv.getYSize(),
-                        isRecipeBookOpen(inv), rawOx, rawOy
+                        acs.f_96543_, acs.f_96544_,
+                        acs.getGuiLeft(), acs.getGuiTop(), acs.getXSize(), acs.getYSize(),
+                        isRecipeBookOpen(acs), rawOx, rawOy
                 );
                 liveOffsetX = clamped[0];
                 liveOffsetY = clamped[1];
@@ -768,7 +866,7 @@ public final class CollectionOverlay {
 
         if (draggingScrollbar) {
             CategoryDefinition sel = resolveSelectedCategory();
-            LayoutCalculator.ComputedLayout layout = computeLayout(inv);
+            LayoutCalculator.ComputedLayout layout = computeLayout(acs);
             if (layout.panelVisible && sel != null) {
                 updateScrollFromMouse(my, layout, sel);
                 event.setCanceled(true);
@@ -780,10 +878,10 @@ public final class CollectionOverlay {
 
         if (SWEEP_WITHDRAW.isActive()) {
             CategoryDefinition sel = resolveSelectedCategory();
-            LayoutCalculator.ComputedLayout layout = computeLayout(inv);
+            LayoutCalculator.ComputedLayout layout = computeLayout(acs);
             if (btn != GLFW.GLFW_MOUSE_BUTTON_LEFT
                     || !Screen.m_96638_()
-                    || !inv.m_6262_().m_142621_().m_41619_()
+                    || !acs.m_6262_().m_142621_().m_41619_()
                     || sel == null
                     || !layout.panelVisible) {
                 SWEEP_WITHDRAW.cancel();
@@ -793,7 +891,7 @@ public final class CollectionOverlay {
             double dx = mx - lastDragX;
             double dy = my - lastDragY;
             int steps = Math.max(1, (int) Math.ceil(Math.sqrt(dx * dx + dy * dy) / 4.0));
-            int containerId = inv.m_6262_().f_38840_;
+            int containerId = acs.m_6262_().f_38840_;
             for (int i = 0; i <= steps; i++) {
                 double t = i / (double) steps;
                 GridHit hit = findGridEntryAt(layout, sel, lastDragX + dx * t, lastDragY + dy * t);
@@ -823,8 +921,8 @@ public final class CollectionOverlay {
             int steps = Math.max(1, (int) Math.ceil(Math.sqrt(dx * dx + dy * dy) / 4.0));
             for (int i = 0; i <= steps; i++) {
                 double t = i / (double) steps;
-                Slot hit = findMainInventorySlotAt(inv, lastDragX + dx * t, lastDragY + dy * t);
-                if (hit != null) trySweepDepositSlot(inv, sel, hit);
+                Slot hit = findPlayerStorageSlotAt(acs, lastDragX + dx * t, lastDragY + dy * t);
+                if (hit != null) trySweepDepositSlot(acs, sel, hit);
             }
             lastDragX = mx;
             lastDragY = my;
@@ -836,22 +934,15 @@ public final class CollectionOverlay {
     }
 
     private static void onMouseReleased(ScreenEvent.MouseButtonReleased.Pre event) {
-        if (!(event.getScreen() instanceof InventoryScreen)) {
-            ownedMouseButton = -1;
-            draggingScrollbar = false;
-            shiftDraggingInventory = false;
-            SWEEP_WITHDRAW.cancel();
-            sweptSlots.clear();
-            entryDragCandidate = false;
-            entryDragging = false;
-            contextMenuOpen = false;
+        AbstractContainerScreen<?> acs = asEligibleScreen(event.getScreen());
+        if (acs == null) {
+            resetInputState();
             return;
         }
-        InventoryScreen inv = (InventoryScreen) event.getScreen();
         int btn = event.getButton();
         double mx = event.getMouseX();
         double my = event.getMouseY();
-        LayoutCalculator.ComputedLayout layout = computeLayout(inv);
+        LayoutCalculator.ComputedLayout layout = computeLayout(acs);
 
         if ((entryDragging || entryDragCandidate) && btn == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
             if (entryDragging) {
@@ -860,7 +951,7 @@ public final class CollectionOverlay {
                         InventoryCollectionsClientConfig.isLocked(),
                         InventoryCollectionsClientConfig.getExpandDirection()
                 );
-            } else if (inv.m_6262_().m_142621_().m_41619_()) {
+            } else if (acs.m_6262_().m_142621_().m_41619_()) {
                 categoriesExpanded = !categoriesExpanded;
                 if (!categoriesExpanded) {
                     selectedCategoryId = null;
@@ -894,9 +985,9 @@ public final class CollectionOverlay {
     }
 
     private static void onMouseScrolled(ScreenEvent.MouseScrolled.Pre event) {
-        if (!(event.getScreen() instanceof InventoryScreen)) return;
-        InventoryScreen inv = (InventoryScreen) event.getScreen();
-        LayoutCalculator.ComputedLayout layout = computeLayout(inv);
+        AbstractContainerScreen<?> acs = asEligibleScreen(event.getScreen());
+        if (acs == null) return;
+        LayoutCalculator.ComputedLayout layout = computeLayout(acs);
         double mx = event.getMouseX();
         double my = event.getMouseY();
         int delta = event.getScrollDelta() > 0 ? -1 : 1;
@@ -917,7 +1008,7 @@ public final class CollectionOverlay {
     }
 
     private static void onKeyPressed(ScreenEvent.KeyPressed.Pre event) {
-        if (!(event.getScreen() instanceof InventoryScreen)) return;
+        if (asEligibleScreen(event.getScreen()) == null) return;
         int key = event.getKeyCode();
         if (key == GLFW.GLFW_KEY_ESCAPE) {
             if (entryDragging) { entryDragging = false; entryDragCandidate = false; event.setCanceled(true); return; }
@@ -934,7 +1025,7 @@ public final class CollectionOverlay {
     }
 
     private static void onCharTyped(ScreenEvent.CharacterTyped.Pre event) {
-        if (!(event.getScreen() instanceof InventoryScreen)) return;
+        if (asEligibleScreen(event.getScreen()) == null) return;
         if (searchBox == null || !searchBox.m_93696_()) return;
         searchBox.m_5534_(event.getCodePoint(), event.getModifiers());
         event.setCanceled(true);

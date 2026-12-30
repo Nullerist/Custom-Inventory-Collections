@@ -284,20 +284,35 @@ public final class VaultLedger<P> {
         }
     }
 
-    public void moveQuiverPriority(String variantId, int targetIndex) {
-        if (variantId == null || variantId.trim().isEmpty()) return;
+    /**
+     * Moves {@code variantId} to {@code targetIndex}. Returns {@code true} only if the list
+     * order actually changed (prevents redundant syncs & user notifications).
+     */
+    public boolean moveQuiverPriority(String variantId, int targetIndex) {
+        if (variantId == null || variantId.trim().isEmpty()) return false;
         String id = variantId.trim();
-        quiverPriority.remove(id);
-        int idx = Math.max(0, Math.min(quiverPriority.size(), targetIndex));
-        quiverPriority.add(idx, id);
+        int oldIdx = quiverPriority.indexOf(id);
+        int maxIdx = oldIdx >= 0 ? Math.max(0, quiverPriority.size() - 1) : quiverPriority.size();
+        int clampedTarget = Math.max(0, Math.min(maxIdx, targetIndex));
+        if (oldIdx == clampedTarget) {
+            return false;
+        }
+        if (oldIdx >= 0) {
+            quiverPriority.remove(oldIdx);
+        }
+        int insertAt = Math.max(0, Math.min(quiverPriority.size(), clampedTarget));
+        quiverPriority.add(insertAt, id);
+        return true;
     }
 
     public boolean removeFromQuiverPriority(String variantId) {
         return variantId != null && quiverPriority.remove(variantId.trim());
     }
 
-    public void clearQuiverPriority() {
+    public boolean clearQuiverPriority() {
+        if (quiverPriority.isEmpty()) return false;
         quiverPriority.clear();
+        return true;
     }
 
     /**

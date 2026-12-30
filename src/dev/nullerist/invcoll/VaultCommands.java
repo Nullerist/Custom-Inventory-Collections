@@ -385,11 +385,15 @@ public final class VaultCommands {
                 src.m_288197_(() -> Component.m_237110_("cmd.inventorycollections.quiver.header", qp.size()), false);
                 for (int i = 0; i < qp.size(); i++) {
                     String vid = qp.get(i);
-                    int rank = i;
+                    int rank = i + 1;
                     VariantKey k = vault.getLedger().findKeyByVariantId(vid);
-                    long cnt = k == null ? 0L : vault.getLedger().getCount(k);
-                    String label = k == null ? vid.substring(0, Math.min(12, vid.length())) : k.itemId();
-                    src.m_288197_(() -> Component.m_237113_("  #" + rank + " " + label + " (" + CountFormatter.formatExact(cnt) + ") [" + vid.substring(0, Math.min(10, vid.length())) + "]"), false);
+                    VaultLedger.VaultEntry<CompoundTag> entry = k == null ? null : vault.getLedger().getEntry(k);
+                    long cnt = entry == null ? 0L : entry.count();
+                    Component label = (entry != null && entry.payload() != null)
+                            ? CollectionCatalog.formatStackDisplayName(CollectionCatalog.deserializeSingleStack(entry.payload()), k.itemId())
+                            : Component.m_237113_(k != null ? k.itemId() : vid.substring(0, Math.min(8, vid.length())));
+                    src.m_288197_(() -> Component.m_237113_("  #" + rank + " ").m_7220_(label)
+                            .m_130946_(" (" + CountFormatter.formatExact(cnt) + ")"), false);
                 }
             });
             return 1;
@@ -402,11 +406,19 @@ public final class VaultCommands {
     private static int runQuiverMove(CommandSourceStack src, String variantId, int rank) {
         try {
             ServerPlayer p = src.m_81375_();
+            final Component[] nameHolder = new Component[1];
+            final boolean[] changed = new boolean[1];
             p.getCapability(VaultCapability.VAULT_CAP).ifPresent(vault -> {
-                vault.getLedger().moveQuiverPriority(variantId, rank);
-                VaultNetwork.syncToPlayer(p);
+                changed[0] = vault.getLedger().moveQuiverPriority(variantId, rank);
+                VariantKey k = vault.getLedger().findKeyByVariantId(variantId);
+                VaultLedger.VaultEntry<CompoundTag> entry = k == null ? null : vault.getLedger().getEntry(k);
+                nameHolder[0] = (entry != null && entry.payload() != null)
+                        ? CollectionCatalog.formatStackDisplayName(CollectionCatalog.deserializeSingleStack(entry.payload()), k.itemId())
+                        : Component.m_237113_(k != null ? k.itemId() : variantId.substring(0, Math.min(8, variantId.length())));
+                if (changed[0]) VaultNetwork.syncToPlayer(p);
             });
-            src.m_288197_(() -> Component.m_237110_("cmd.inventorycollections.quiver.updated", variantId, rank), false);
+            Component label = nameHolder[0] == null ? Component.m_237113_(variantId) : nameHolder[0];
+            src.m_288197_(() -> Component.m_237110_("cmd.inventorycollections.quiver.updated", label, rank), false);
             return 1;
         } catch (Exception e) {
             src.m_81352_(Component.m_237113_(String.valueOf(e.getMessage())));

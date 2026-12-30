@@ -88,7 +88,7 @@ if ($ecjHash -ne $ExpectedEcjSha256) {
 }
 
 Write-Host "TestBuildDir: $safeTestDir"
-Write-Host '=== 1. Pure-Java CollectionCoreTests (1.0.0) ==='
+Write-Host '=== 1. Pure-Java CollectionCoreTests (1.0.1) ==='
 $coreOut = Join-Path $safeTestDir 'core'
 New-Item -ItemType Directory -Path $coreOut -Force | Out-Null
 & $Java -jar $EcjJar -proc:none -encoding UTF-8 -8 -warn:none -classpath $JarPath -d $coreOut (Join-Path $RepoRoot 'test\CollectionCoreTests.java')
@@ -174,7 +174,7 @@ try {
     }
     $srToml = New-Object IO.StreamReader(($z.GetEntry('META-INF/mods.toml')).Open(), [Text.Encoding]::UTF8)
     $tomlTxt = $srToml.ReadToEnd(); $srToml.Dispose()
-    if ($tomlTxt -notmatch 'version="1\.0\.0"') { throw "mods.toml version is not 1.0.0!" }
+    if ($tomlTxt -notmatch 'version="1\.0\.1"') { throw "mods.toml version is not 1.0.0!" }
     if ($tomlTxt -notmatch 'versionRange="\[1\.20\.1\]"') { throw "mods.toml minecraft versionRange is not strict [1.20.1]!" }
     $srEn = New-Object IO.StreamReader(($z.GetEntry('assets/inventorycollections/lang/en_us.json')).Open(), [Text.Encoding]::UTF8)
     $enObj = $srEn.ReadToEnd() | ConvertFrom-Json; $srEn.Dispose()
@@ -191,4 +191,4 @@ try {
 } finally {
     $z.Dispose()
 }
-Write-Host 'ALL PORTABLE 1.0.0 VERIFICATIONS PASSED!' -ForegroundColor Green
+Write-Host 'ALL PORTABLE 1.0.1 VERIFICATIONS PASSED!' -ForegroundColor Green

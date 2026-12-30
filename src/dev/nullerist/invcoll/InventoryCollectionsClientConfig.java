@@ -19,6 +19,8 @@ public final class InventoryCollectionsClientConfig {
     public static final ForgeConfigSpec.IntValue ENTRY_OFFSET_Y;
     public static final ForgeConfigSpec.BooleanValue LOCKED;
     public static final ForgeConfigSpec.EnumValue<ExpandDirection> EXPAND_DIRECTION;
+    public static final ForgeConfigSpec.BooleanValue SHOW_IN_CONTAINER_SCREENS;
+    public static final ForgeConfigSpec.BooleanValue SHOW_QUIVER_PRIORITY_NOTIFICATIONS;
     public static final ForgeConfigSpec.BooleanValue DEBUG_SYNC_LOGGING;
 
     static {
@@ -46,6 +48,22 @@ public final class InventoryCollectionsClientConfig {
                 .translation("config.inventorycollections.client.expandDirection")
                 .comment("Preferred panel expansion direction: LEFT (default, avoids right-side JEI), RIGHT, or AUTO.")
                 .defineEnum("expandDirection", ExpandDirection.LEFT);
+
+        SHOW_IN_CONTAINER_SCREENS = builder
+                .translation("config.inventorycollections.client.showInContainerScreens")
+                .comment("Show collection rail in compatible container screens (Chest, Ender Chest, Crafting Table, Furnace, etc. with >=27 player slots). Disable if a modded GUI conflicts.")
+                .define("showInContainerScreens", true);
+
+        builder.pop();
+
+        builder.translation("config.inventorycollections.client.feedback")
+                .comment("Notification & feedback preferences.")
+                .push("feedback");
+
+        SHOW_QUIVER_PRIORITY_NOTIFICATIONS = builder
+                .translation("config.inventorycollections.client.showQuiverPriorityNotifications")
+                .comment("Show a brief actionbar message with the arrow's localized name when changing quiver priority (default OFF to avoid spam).")
+                .define("showQuiverPriorityNotifications", false);
 
         builder.pop();
 
@@ -94,6 +112,22 @@ public final class InventoryCollectionsClientConfig {
             return d == null ? ExpandDirection.LEFT : d;
         } catch (Throwable ignored) {
             return ExpandDirection.LEFT;
+        }
+    }
+
+    public static boolean isShowInContainerScreens() {
+        try {
+            return Boolean.TRUE.equals(SHOW_IN_CONTAINER_SCREENS.get());
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    public static boolean isShowQuiverPriorityNotifications() {
+        try {
+            return Boolean.TRUE.equals(SHOW_QUIVER_PRIORITY_NOTIFICATIONS.get());
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 

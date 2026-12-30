@@ -4,14 +4,17 @@ license="All Rights Reserved"
 
 [[mods]]
 modId="inventorycollections"
-version="1.0.0"
+version="1.0.1"
 displayName="Custom Inventory Collections"
 authors="Nullerist"
 logoFile="logo.png"
 description='''
-A lightweight, server-authoritative, data-driven virtual collection panel beside the survival inventory.
-Minecraft 1.20.1 (strict) | Tested on Forge 47.4.32 & Java 17 | Network Protocol 7 (client & server must match).
-Save format Version 3 (lossless V1/V2/V3 compatibility). Zero Mixins, zero hard dependencies.
+A lightweight, server-authoritative, data-driven virtual collection panel beside survival & container GUIs.
+1.0.1 delivers authoritative active-menu slot validation, dynamic bilingual All/Owned header toggle,
+concise localized UI copy, unified header/anchor live-following drag, compatible container screen support,
+global One-Click Deposit (protects hotbar by default; Shift+Click includes hotbar), and clean
+localized quiver priority feedback (default OFF). Minecraft 1.20.1 (strict) | Tested on Forge 47.4.32
+& Java 17 | Network Protocol 8 (client & server must match) | Save format Version 3. Zero Mixins.
 '''
 
 [[dependencies.inventorycollections]]

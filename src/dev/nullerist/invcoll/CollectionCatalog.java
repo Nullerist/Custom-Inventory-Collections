@@ -394,6 +394,37 @@ public final class CollectionCatalog {
         return Component.m_237113_(def.id);
     }
 
+    /**
+     * Formats a real localized item display name for user-facing feedback (e.g. quiver priority notices).
+     * Distinguishes tipped arrows / potion levels and modded arrows cleanly. NEVER returns an internal hash!
+     */
+    public static Component formatStackDisplayName(ItemStack stack, String fallbackItemId) {
+        if (stack == null || stack.m_41619_()) {
+            return Component.m_237113_(fallbackItemId == null || fallbackItemId.isEmpty() ? "?" : fallbackItemId);
+        }
+        Component base = stack.m_41786_();
+        List<MobEffectInstance> effects = PotionUtils.m_43547_(stack);
+        if (effects.size() > 1) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < effects.size(); i++) {
+                if (i > 0) sb.append(", ");
+                MobEffectInstance eff = effects.get(i);
+                sb.append(eff.m_19544_().m_19482_().getString());
+                int lvl = eff.m_19564_() + 1;
+                if (lvl > 1) sb.append(' ').append(lvl);
+            }
+            return base.m_6881_().m_130946_(" (" + sb + ")");
+        }
+        if (effects.size() == 1 && effects.get(0).m_19564_() > 0) {
+            String baseStr = base.getString();
+            int lvl = effects.get(0).m_19564_() + 1;
+            if (!baseStr.contains("II") && !baseStr.contains(" " + lvl)) {
+                return base.m_6881_().m_130946_(" " + lvl);
+            }
+        }
+        return base;
+    }
+
     public static boolean matchesSearch(ItemStack stack, String rawQuery) {
         if (rawQuery == null) return true;
         String q = rawQuery.trim().toLowerCase(Locale.ROOT);

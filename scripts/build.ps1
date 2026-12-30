@@ -14,7 +14,7 @@ $RepoRoot = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot)).TrimEnd('
 Set-Location $RepoRoot
 
 $ExpectedEcjSha256 = 'AC0BA5876EAF7EBB47749A0D1BE179C51F194B9DD0B875D1C09E1B530F5A2DB5'
-$ArtifactName = 'InventoryCollections-1.0.0.jar'
+$ArtifactName = 'InventoryCollections-1.0.1.jar'
 
 function Test-NoReparsePointInChain([string]$FullPath) {
     $cur = $FullPath

@@ -6,7 +6,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Pure-Java bounded chunked S2C sync protocol + O(1) delta sync contract (Protocol v7).
+ * Pure-Java bounded chunked S2C sync protocol + O(1) delta sync contract (Protocol v8).
  * Enforces strict limits on:
  * - per-entry serialized NBT size ({@link #MAX_ENTRY_BYTES})
  * - per-chunk payload size ({@link #MAX_CHUNK_BYTES})
@@ -17,7 +17,7 @@ import java.util.List;
  *   bounded resync retry scheduling, and disconnect reset.
  */
 public final class SyncChunkProtocol {
-    public static final String PROTOCOL_VERSION = "7";
+    public static final String PROTOCOL_VERSION = "8";
     public static final int MAX_ENTRY_BYTES = 32_768;       // 32 KiB per single item stack NBT
     public static final int MAX_CHUNK_BYTES = 24_576;       // 24 KiB per network chunk packet
     public static final int MAX_CHUNKS = 256;               // hard cap on chunk count per snapshot

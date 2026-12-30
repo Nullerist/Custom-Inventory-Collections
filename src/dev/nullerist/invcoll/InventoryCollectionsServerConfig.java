@@ -42,7 +42,7 @@ public final class InventoryCollectionsServerConfig {
 
         b.translation("config.inventorycollections.common.capacity")
                 .comment(
-                        "Custom Inventory Collections 1.0.0 server-authoritative configuration.",
+                        "Custom Inventory Collections 1.0.1 server-authoritative configuration.",
                         "Lowering a cap NEVER truncates existing stored stock; it only blocks new deposits until below the cap.",
                         "Overlapping categories enforce the STRICTEST (minimum) matching category cap."
                 ).push("capacity");

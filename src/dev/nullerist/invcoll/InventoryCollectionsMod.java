@@ -22,14 +22,14 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 
 /**
- * Custom Inventory Collections (自定义收纳栏) 1.0.0 (MC 1.20.1 / Forge 47.4.32 tested)
+ * Custom Inventory Collections (自定义收纳栏) 1.0.1 (MC 1.20.1 / Forge 47.4.32 tested)
  * Author: Nullerist
  * Zero Mixins, zero hard dependencies on SlashBlade / Curios / JEI / MouseTweaks / IPN / ICU4J runtime.
  */
 @Mod("inventorycollections")
 public final class InventoryCollectionsMod {
     public static final String MOD_ID = "inventorycollections";
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.0.1";
 
     public InventoryCollectionsMod() {
         VaultNetwork.init();
