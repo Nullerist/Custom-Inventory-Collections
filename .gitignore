@@ -1,0 +1,35 @@
+# Build outputs & binaries
+build/
+dist/
+out/
+*.jar
+*.class
+*.war
+*.ear
+
+# Local IDE / Gradle / cache
+.gradle/
+.idea/
+.vscode/
+*.iml
+run/
+logs/
+crash-reports/
+
+# Archives & local backups
+archive-*/
+*.zip
+*.7z
+*.gz
+
+# OS / user / secrets
+.DS_Store
+Thumbs.db
+desktop.ini
+*.env
+*.key
+*.pem
+*token*
+*secret*
+options.txt
+saves/

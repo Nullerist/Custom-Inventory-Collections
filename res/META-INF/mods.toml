@@ -1,0 +1,36 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="inventorycollections"
+version="1.0.0"
+displayName="Custom Inventory Collections"
+authors="Nullerist"
+logoFile="logo.png"
+description='''
+A lightweight, server-authoritative, data-driven virtual collection panel beside the survival inventory.
+Minecraft 1.20.1 (strict) | Tested on Forge 47.4.32 & Java 17 | Network Protocol 7 (client & server must match).
+Save format Version 3 (lossless V1/V2/V3 compatibility). Zero Mixins, zero hard dependencies.
+'''
+
+[[dependencies.inventorycollections]]
+    modId="forge"
+    mandatory=true
+    versionRange="[47,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.inventorycollections]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1]"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.inventorycollections]]
+    modId="slashblade"
+    mandatory=false
+    versionRange="[0,)"
+    ordering="AFTER"
+    side="BOTH"
