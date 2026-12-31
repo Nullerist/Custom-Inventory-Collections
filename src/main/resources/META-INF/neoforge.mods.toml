@@ -1,0 +1,37 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="inventorycollections"
+version="1.0.1"
+displayName="Custom Inventory Collections"
+authors="Nullerist"
+logoFile="logo.png"
+description='''
+A lightweight, server-authoritative, data-driven virtual collection panel beside survival & container GUIs.
+Initial Minecraft 1.21.1 NeoForge port (Release 1.0.1; built & verified against NeoForge 21.1.269 & Java 21).
+Uses DataComponents-aware serialization, isolated save format Version 4 (refuses silent legacy V3 upgrades),
+CustomPacketPayload + StreamCodec networking (Protocol nf2), zero Mixins, and zero mandatory dependencies.
+'''
+
+[[dependencies.inventorycollections]]
+    modId="neoforge"
+    type="required"
+    versionRange="[21.1.0,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.inventorycollections]]
+    modId="minecraft"
+    type="required"
+    versionRange="[1.21.1]"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.inventorycollections]]
+    modId="slashblade"
+    type="optional"
+    versionRange="[0,)"
+    ordering="AFTER"
+    side="BOTH"

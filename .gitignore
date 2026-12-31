@@ -3,6 +3,7 @@ build/
 dist/
 out/
 *.jar
+!gradle/wrapper/gradle-wrapper.jar
 *.class
 *.war
 *.ear

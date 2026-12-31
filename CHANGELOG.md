@@ -1,40 +1,25 @@
-# Changelog
+# Changelog — Minecraft 1.21.1 NeoForge
 
-## `1.0.1` (MC `[1.20.1]` / Forge `47.4.32` tested / Java `17` / Protocol `8`)
-- **Authoritative Active-Menu Slot Validation (Security Hardening)**:
-  - `VaultActionHandler.handleDepositAllMatching` now resolves strictly through authoritative `activeMenu.slots` (`ContainerSlotPolicy.resolveAuthoritativeDepositSlots`), checking `slot.container == player.getInventory()`, unique `invSlotIndex` mapping, `isActive()`, `mayPickup(player)`, and exact backing stack consistency — safely skipping locked, inactive, duplicate-mapped, missing, or inconsistent modded slots without risking double-deduction or bypass.
-  - `VaultActionHandler.countPlayerMainSlots` now counts strictly unique, active player main-backpack indices (`9..35`).
-  - `quickDepositFromSlot` and Shift+Drag slot lookup also reject inactive (`!isActive()`) slots consistently.
-- **Dynamic Header Toggle Width & Concise Bilingual Copy (UI Polish)**:
-  - Header filter toggle updated to `"已有"` / `"全部"` (Chinese) and `"Owned"` / `"All"` (English), sized dynamically from real rendered font pixel width and strictly centered with safe narrow-panel fallback (zero clipping or overlap across GUI Scales 2/3/4).
-  - Streamlined bilingual UI copy across `zh_cn.json` and `en_us.json` (197 keys, 100% `%s` placeholder parity), preserving every action cue, safety warning, diagnostic message, and uninstall instruction. Moved detailed One-Click Deposit slot protection docs to `README.md`.
-  - Removed stale `"0.4.x"` wording from `cmd.inventorycollections.quiver.header`.
-- **Tests**: **329** pure-Java unit tests + **15** real-MC NBT roundtrip tests.
+All notable changes for the **Minecraft 1.21.1 NeoForge** line of **Custom Inventory Collections** (`inventorycollections`).  
+*(The `1.20.1 Forge` release remains separate on its own branch/tag and is unchanged.)*
 
-## `1.0.1-rc1` (Release Candidate — Protocol `8`)
-- Unified `12px` header toolbar & live-following anchor with dynamic edge flipping (`LEFT`/`RIGHT`/`AUTO`).
-- Compatible container screen support (`showInContainerScreens`, default `true`) for screens with >= 27 verified player main-backpack slots; excludes Creative & Curios screens.
-- Global One-Click Deposit button (`DEPOSIT_ALL_MATCHING`): default 27-slot main backpack only (hotbar protected); Shift+Click includes hotbar; nested containers blocked.
-- Quiver priority notices switched to real localized names and default-OFF (`showQuiverPriorityNotifications = false`).
-- Tests: 278 pure-Java tests + 15 real-MC NBT roundtrip tests.
+## `1.0.1` (Official NeoForge 1.21.1 Release)
+**Target:** Minecraft `1.21.1` · NeoForge `21.1.269` · Java `21` · Protocol **`nf2`** · Save Format **`Version: 4`** (`inventorycollections:vault_v4`)
 
-## `1.0.0` (MC `[1.20.1]` / Forge `47.4.32` tested / Java `17` / Protocol `7`)
-- First release candidate promotion with strict `[1.20.1]` dependency, hardened safe build/verify scripts (no arbitrary recursive deletion, reparse-point blocking, strict ECJ SHA-256 verification).
+### English
+- Promoted the live-accepted `1.0.1-neoforge-alpha.2` build to official `1.0.1` release (`InventoryCollections-1.21.1-neoforge-1.0.1.jar`) with metadata/documentation updates only — no gameplay, networking, or persistence behavior changed.
+- Includes all fixes from `alpha.1` → `alpha.2`:
+  - **Category creation & editing:** Server-authoritative stable unique ID generation (supports Chinese and duplicate names with no overwrite), strict validation of preset/recovery/malformed requests, atomic batch cap validation, and correlated `requestId` + `S2CConfigMutationAckPayload` confirmations.
+  - **Client save safety:** Single-flight saves, ordered multi-step execution (`CREATE/UPDATE -> REORDER -> BATCH_CAPS`), sync-generation wait before close, and draft preservation on failure/timeout/disconnect.
+  - **Category Editor blur fix:** Overrode `renderBackground` to render blurred background once before modal and widgets, eliminating the 1.21.1 double-blur defect without requiring players to disable menu blur.
+  - **Protocol `nf2`:** Explicitly separates from old `nf1` and Forge `1.20.1` protocols `1..8`.
+- **Known Limitations:** Shulker boxes & nested containers are intentionally blocked; special modded containers with non-standard `Slot` behavior are conservatively skipped; rare lost-ACK timeouts retain client drafts while server state remains authoritative; no silent `V3 -> V4` save migration.
 
-## `0.5.0-beta` (Protocol `7`)
-- Added independent Type & Mod filters, sorting, one-click reset, `ResourceManagerReloadListener` invalidation, staged atomic full-snapshot sync, and legacy empty-compound `variantId` migration.
-
-## `0.4.1-alpha` (Protocol `6`)
-- Fixed rapid withdraw/re-deposit stuck-item desync via `NbtVariantCanonicalizer`, atomic delta commits, `ResyncScheduler`, `/invcoll diag`, `/invcoll resync`, default-OFF `debugSyncLogging`, and Shift+Left-Drag quick withdraw.
-
-## `0.4.0-alpha` (Protocol `5`)
-- Added ZERO-Mixin transactional Bow/Crossbow quiver auto-feed and offline Unicode ICU4J-derived CJK Pinyin search.
-
-## `0.3.0-alpha` (Protocol `4`)
-- Fixed `ItemTags` SRG mapping, added Category Editor modal, bilingual item/tag picker, scrollable 64-category rail, and `Version: 3` save format.
-
-## `0.2.0-alpha` (Protocol `3`)
-- Data-driven unified ledger, configurable caps, `quiver` & `wallet` presets, Recovery view, nested container blocking, and O(1) delta sync.
-
-## `0.1.0-alpha` – `0.1.2-alpha`
-- Initial prototype, custom 16×16 drawer icon, Shift+Left-Drag deposit, right-click half-withdraw, draggable/lockable entry anchor, bounded chunked sync, and SHA-256 `variantId`.
+### 中文
+- 基于已通过单人多模组实机验收的 `1.0.1-neoforge-alpha.2` 正式收口为 **`1.0.1`**（`InventoryCollections-1.21.1-neoforge-1.0.1.jar`），仅更新版本号、构建元数据与发布文档，未改动任何已验证的游戏逻辑、网络或存档行为。
+- 完整包含 `alpha.1 → alpha.2` 全部修复：
+  - **分类新建与编辑：** 服务端权威生成稳定唯一 ID（支持中文与重名无覆盖），严格校验预设/恢复区/畸形请求，批量限额原子校验，新增关联 `requestId` 与 `S2CConfigMutationAckPayload` 确认回执。
+  - **客户端保存安全：** 单飞防重提、顺序执行多步操作（`CREATE/UPDATE -> REORDER -> BATCH_CAPS`）、等待权威同步代次后再关界面，失败/超时/断线保留全部草稿。
+  - **分类编辑界面二次模糊修复：** 覆写 `renderBackground` 确保仅模糊一次，不再要求玩家调低菜单模糊。
+  - **协议 `nf2`：** 严格拒绝旧 `nf1` 与 Forge `1.20.1` 旧协议 `1..8`，杜绝静默混用。
+- **已知局限：** 潜影盒与嵌套容器按安全设计拒绝存入；非标准自定义 `Slot` 的特殊模组容器会保守跳过（不宣称全兼容）；极端 ACK 丢失时客户端超时保留草稿、服务端状态仍为权威；不自动静默迁移旧 `V3` 存档。

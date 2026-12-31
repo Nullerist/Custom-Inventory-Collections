@@ -13,8 +13,8 @@ and does NOT grant an open-source license.
 Third-Party Data Notice
 ----------------------------------------------------------------------
 The offline CJK Pinyin lookup table bundled at:
-  res/assets/inventorycollections/pinyin/han_pinyin.txt
+  src/main/resources/assets/inventorycollections/pinyin/han_pinyin.txt
 is derived from Unicode, Inc. ICU4J 71.1 Han-Latin transliteration data.
 NO runtime ICU4J library is bundled or required.
 The verbatim Unicode, Inc. and ICU License Agreements are preserved in:
-  res/META-INF/THIRD_PARTY_NOTICES.txt
+  src/main/resources/META-INF/THIRD_PARTY_NOTICES.txt
